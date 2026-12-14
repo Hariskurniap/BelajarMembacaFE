@@ -1,0 +1,22 @@
+# Rahasia dan pengaturan lokal
+.env
+.env.*
+!.env.example
+*.local
+
+# Dependensi
+node_modules/
+
+# Hasil build dan cache
+dist/
+.vite/
+
+# Log
+*.log
+npm-debug.log*
+
+# Editor dan sistem operasi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

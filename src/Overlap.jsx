@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { useApi } from "./api.js";
+import { useRpc } from "./rpc.js";
 import BarRows from "./BarRows.jsx";
 import { Failed, formatSeconds, KindPicker, KINDS, Loading } from "./ui.jsx";
 
 /** Irisan dua grafik lainnya: materi yang diulang dan sekaligus terlalu lama dibaca. */
 export default function Overlap({ child }) {
-  const { data, error, reload } = useApi(`/children/${child.id}/overlap`);
+  const { data, error, reload } = useRpc("getOverlap", { child_id: child.id });
   const [chosen, setChosen] = useState(null);
   const first = Object.keys(KINDS).find((k) => data?.[k].length);
   const kind = chosen ?? first;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useApi } from "./api.js";
+import { useRpc } from "./rpc.js";
 import BarRows, { ViewButton } from "./BarRows.jsx";
 import { Failed, KindPicker, KINDS, Loading } from "./ui.jsx";
 
@@ -13,7 +13,7 @@ function detail(row) {
 
 /** Bahan evaluasi orang tua: bagian yang paling sering diulang anak. */
 export default function Evaluation({ childId }) {
-  const { data, error, reload } = useApi(`/children/${childId}/evaluation`);
+  const { data, error, reload } = useRpc("getEvaluation", { child_id: childId });
   const [chosen, setChosen] = useState(null);
   const [table, setTable] = useState(false);
   const first = Object.keys(KINDS).find((k) => data?.[k].length);

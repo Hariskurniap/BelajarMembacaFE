@@ -20,11 +20,11 @@ export default function Learn() {
         <div>
           <h1>{next ? `Ayo membaca, ${child.name}!` : `${child.name} sudah lulus semua tahap!`}</h1>
           <p>{next ? `Sekarang di tahap ${next.number}: ${next.title.toLowerCase()}.` : "Saatnya membaca buku cerita bersama."}</p>
-          {next && <Link className="btn btn-main" to={`tahap/${next.number}`}>Lanjut belajar</Link>}
+          {next && <Link className="btn btn-main" to={`/anak/${child.id}/tahap/${next.number}`}>Lanjut belajar</Link>}
         </div>
         <Blocks text={(next ?? curriculum.stages[2]).example} />
       </section>
-      <h2>Tahapan belajar</h2>
+      <h2>Tahapan membaca</h2>
       <ol className="stages">
         {curriculum.stages.map((stage, i) => {
           const p = stages[i];
@@ -52,10 +52,10 @@ export default function Learn() {
               {locked ? (
                 <div className="stage-card">{body}</div>
               ) : (
-                <Link className="stage-card" to={`tahap/${stage.number}`}>{body}</Link>
+                <Link className="stage-card" to={`/anak/${child.id}/tahap/${stage.number}`}>{body}</Link>
               )}
               {!locked && p.pre_exam.length > 0 && (
-                <Link className="btn btn-left" to={`perkembangan?tahap=${stage.number}`}>
+                <Link className="btn btn-left" to={`/anak/${child.id}/perkembangan?tahap=${stage.number}`}>
                   <b className="count count-left">{p.pre_exam.length}</b> materi belum lulus
                 </Link>
               )}

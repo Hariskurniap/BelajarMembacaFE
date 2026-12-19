@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useApi } from "./api.js";
+import { useRpc } from "./rpc.js";
 import BarRows, { ViewButton } from "./BarRows.jsx";
 import { Failed, formatSeconds, KindPicker, KINDS, Loading } from "./ui.jsx";
 
@@ -8,7 +8,7 @@ const seconds = (ms) => formatSeconds(ms).replace(" detik", "");
 
 /** Materi yang paling lama dibaca. Satu jenis per tampilan supaya halaman tetap pendek. */
 export default function ReadingTimes({ child }) {
-  const { data, error, reload } = useApi(`/children/${child.id}/reading-times`);
+  const { data, error, reload } = useRpc("getReadingTimes", { child_id: child.id });
   const [chosen, setChosen] = useState(null);
   const [table, setTable] = useState(false);
   const kind = chosen ?? Object.keys(KINDS).find((k) => data?.[k].length) ?? "huruf";

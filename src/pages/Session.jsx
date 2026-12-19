@@ -1,49 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, Navigate, useBlocker, useParams } from "react-router-dom";
-import { api, useApi } from "../api.js";
+import { useCallback, useEffect, useState } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { rpc, useRpc } from "../rpc.js";
+import { LiveMood, ResultMood } from "../Mood.jsx";
+import { RestPicker } from "../Rest.jsx";
+import { Countdown, shuffle, Timer, Tool, useFocusOnOpen, useLeaveGuard, useStopwatch } from "../sessionParts.jsx";
 import { BackLink, bare, Blocks, Face, Failed, formatSeconds, ItemChip, Loading, repeatsText, RESULTS, splitParts, useApp, useIndonesianVoice } from "../ui.jsx";
 
-const shuffle = (list) =>
-  list
-    .map((x) => [Math.random(), x])
-    .sort((a, b) => a[0] - b[0])
-    .map(([, x]) => x);
+/** Bacaan yang belum beres: tidak lancar, diulang, atau lama. Harus sama dengan _is_hard di BE/app/main.py. */
+const needsAgain = ({ result, repeats, duration_ms }, slowMs) =>
+  result !== "lancar" || Boolean(repeats?.some(Boolean)) || duration_ms > slowMs;
 
-const MAX_MS = 3_600_000; // batas yang diterima server
+/** Tahap yang suku kata ulangnya dipadukan menjadi latihan tambahan. */
+const DRILL_STAGES = [3, 4];
+/** Nilai hanya boleh diturunkan, tidak dinaikkan. Lancar tidak bisa dipilih: didapat dari tanda tepat. */
+const RANK = { belum: 0, ragu: 1, lancar: 2 };
+const MAX_DRILL_SYLLABLES = 8;
 
-/** Mengukur waktu sejak `key` berganti. Berhenti selama layar mati atau pindah aplikasi. */
-function useStopwatch(key) {
-  const start = useRef(0);
-  useEffect(() => {
-    start.current = performance.now();
-    let hiddenAt = null;
-    const onVisibility = () => {
-      if (document.hidden) hiddenAt = performance.now();
-      else if (hiddenAt !== null) {
-        start.current += performance.now() - hiddenAt;
-        hiddenAt = null;
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [key]);
-  return useCallback(() => Math.min(MAX_MS, Math.round(performance.now() - start.current)), []);
+/** Suku kata yang diulang di bacaan biasa, yang paling sering lebih dulu. */
+function repeatedSyllables(entries, repeatsOf) {
+  const counts = new Map();
+  for (const entry of entries) {
+    const parts = splitParts(entry.text);
+    repeatsOf(entry).forEach((n, i) => {
+      const syllable = bare(parts[i]).toLowerCase();
+      if (n > 0) counts.set(syllable, (counts.get(syllable) ?? 0) + n);
+    });
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([s]) => s).slice(0, MAX_DRILL_SYLLABLES);
 }
 
-/** Waktu yang berjalan, atau waktu tersimpan bila materinya sudah dinilai. */
-function Timer({ elapsed, recorded, slowMs }) {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    if (recorded != null) return;
-    const id = setInterval(() => !document.hidden && setSeconds(Math.floor(elapsed() / 1000)), 200);
-    return () => clearInterval(id);
-  }, [elapsed, recorded]);
-  const slow = recorded != null ? recorded > slowMs : seconds * 1000 >= slowMs;
-  return (
-    <span role="timer" className={slow ? "slow" : ""}>
-      {recorded != null ? formatSeconds(recorded) : `${seconds} detik`}
-    </span>
-  );
+/**
+ * Memasangkan suku kata yang diulang menjadi bacaan dua suku kata, misalnya ku dan ma menjadi ku-ma.
+ * Bila jumlahnya ganjil, pasangannya diambil dari suku kata yang menurut evaluasi paling sering
+ * diulang anak; bila tidak ada, suku kata yang paling sering diulang tadi dipakai lagi.
+ * Separuh depan dipasangkan dengan separuh belakang supaya suku katanya bercampur antarkata.
+ */
+export function drillPairs(syllables, often) {
+  if (!syllables.length) return [];
+  const list = [...syllables];
+  if (list.length % 2) list.push(often.find((s) => !list.includes(s)) ?? list[0]);
+  const half = list.length / 2;
+  return [...new Set(list.slice(0, half).map((s, i) => `${s}-${list[half + i]}`))];
 }
 
 /** Menyiapkan daftar bacaan, lalu menyerahkannya ke Runner. */
@@ -51,13 +48,16 @@ export default function Session({ kind }) {
   const { childId, number, lessonId } = useParams();
   const { curriculum } = useApp();
   const [round, setRound] = useState(0); // "ulangi" memuat soal baru dari server
+  const [warmed, setWarmed] = useState(null); // latihan yang pemanasannya sudah selesai atau dilewati
   const exam = kind === "ujian";
-  const base = `/children/${childId}`;
-  const source = useApi(`${exam ? `${base}/stages/${number}/exam` : `${base}/progress`}?ronde=${round}`);
+  const source = useRpc(exam ? "getExam" : "getProgress", exam ? { child_id: childId, number } : { child_id: childId }, {
+    cache: false,
+    round,
+  });
 
   const home = `/anak/${childId}/tahap/${number}`;
   const stage = curriculum.stages.find((s) => s.number === Number(number));
-  if (!stage) return <Navigate to={`/anak/${childId}`} replace />;
+  if (!stage) return <Navigate to={`/anak/${childId}/membaca`} replace />;
   if (source.error)
     return (
       <>
@@ -91,6 +91,10 @@ export default function Session({ kind }) {
   }
   if (!items.length) return <Navigate to={home} replace />;
 
+  const lessonKey = `${number}/${lessonId}`; // "Latihan lagi" tidak mengulang pemanasan
+  if (!exam && stage.number >= curriculum.warm_up_from && warmed !== lessonKey)
+    return <WarmUp key={lessonKey} {...{ stage, childId, lessonId, home }} onDone={() => setWarmed(lessonKey)} />;
+
   return (
     <Runner
       key={`${lessonId}-${round}`} // latihan berikutnya harus mulai dari awal
@@ -101,38 +105,79 @@ export default function Session({ kind }) {
   );
 }
 
-const TOOLS = {
-  kembali: "M15 5l-7 7 7 7",
-  batal: "M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9",
-  huruf: "M3 18 8 6l5 12M4.7 14h6.6M20.5 11v7M20.5 14.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
-  dengar: "M4 10v4h4l5 4V6L8 10H4ZM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11",
-};
+/** ba-ca menjadi baca. */
+const whole = (text) => text.replaceAll("-", "");
 
-/** Tombol bantu. Di layar kecil hanya ikonnya yang tampil. */
-function Tool({ icon, children, ...props }) {
+/** Petunjuk di atas kartu pemanasan tahap imbuhan. */
+function AffixHint({ card }) {
+  if (card.word)
+    return (
+      <p className="clock">
+        <span>Contoh</span>
+        <small>{whole(card.text)} + {card.affix} = {whole(card.word)}</small>
+      </p>
+    );
   return (
-    <button className="btn btn-quiet tool" {...props}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={TOOLS[icon]} /></svg>
-      <span>{children}</span>
-    </button>
+    <p className="clock">
+      <span>Kata dasar</span>
+      <small>Nanti diberi imbuhan <b className="affix">{card.affix}</b>: {card.affix} + {whole(card.text)} = ?</small>
+    </p>
   );
 }
 
-const COUNTDOWN = ["3", "2", "1", "Mulai!"];
-
-/** Hitungan mundur sebelum soal pertama. Sengaja tidak bisa ditutup, dan soalnya belum ditampilkan. */
-function Countdown({ tone, onDone }) {
-  const [step, setStep] = useState(0);
-  const done = useRef(onDone);
+/**
+ * Pemanasan sebelum latihan. Tidak dinilai dan tidak dicatat.
+ * Tahap imbuhan: contoh kata berimbuhan, lalu kata dasar soal yang akan muncul beserta imbuhannya.
+ * Tahap lain: huruf dan suku kata yang masih sulit.
+ */
+function WarmUp({ stage, childId, lessonId, home, onDone }) {
+  const { data, error, reload } = useRpc("getWarmUp", { child_id: childId, stage: stage.number, lesson: lessonId }, { cache: false });
+  const [index, setIndex] = useState(0);
+  const speak = useIndonesianVoice();
   useEffect(() => {
-    const id = setTimeout(() => (step + 1 < COUNTDOWN.length ? setStep(step + 1) : done.current()), 1000);
-    return () => clearTimeout(id);
-  }, [step]);
+    if (data && !data.items.length) onDone(); // tidak ada yang bisa dipanaskan
+  }, [data, onDone]);
+
+  if (error)
+    return (
+      <>
+        <Failed error={error} retry={reload} />
+        <p className="state"><button className="btn" onClick={onDone}>Lewati pemanasan</button></p>
+      </>
+    );
+  if (!data?.items.length) return <Loading />;
+
+  const cards = data.items.map((i) => (typeof i === "string" ? { text: i } : i));
+  const card = cards[index];
+  const shown = card.word ?? card.text;
+  const last = index + 1 === cards.length;
   return (
-    <main className={`countdown tone-${tone}`}>
-      <div role="alertdialog" aria-modal="true" aria-label="Bersiap membaca">
-        <p>Siap-siap membaca</p>
-        <strong key={step} role="status" className={step === COUNTDOWN.length - 1 ? "go" : ""}>{COUNTDOWN[step]}</strong>
+    <main className={`session tone-${stage.number}`}>
+      <header>
+        <BackLink to={home}>Kembali</BackLink>
+        <p>
+          <strong>Pemanasan</strong>
+          <span>{index + 1} dari {cards.length}</span>
+        </p>
+        <button className="btn btn-quiet" onClick={onDone}>Lewati</button>
+      </header>
+      <div className="steps" aria-hidden="true">
+        {cards.map((c, n) => <span key={n} className={n === index ? "now" : n < index ? "done" : ""} />)}
+      </div>
+      <div className="reading">
+        {card.affix ? <AffixHint card={card} /> : <p className="clock"><span>Santai saja, ini tidak dinilai</span></p>}
+        <div className="reading-text" aria-live="polite">
+          <Blocks key={index} text={shown} />
+        </div>
+      </div>
+      <div className="controls">
+        <div className="tools">
+          <Tool icon="kembali" disabled={index === 0} onClick={() => setIndex(index - 1)}>Sebelumnya</Tool>
+          {speak && <Tool icon="dengar" onClick={() => speak(shown)}>Dengarkan</Tool>}
+        </div>
+        <button className="btn btn-main" onClick={() => (last ? onDone() : setIndex(index + 1))}>
+          {last ? "Mulai latihan" : "Lanjut"}
+        </button>
       </div>
     </main>
   );
@@ -140,41 +185,59 @@ function Countdown({ tone, onDone }) {
 
 function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, initialItems, again }) {
   const exam = kind === "ujian";
-  const [items] = useState(initialItems);
   const [index, setIndex] = useState(0);
   const [grades, setGrades] = useState({});
-  const [taps, setTaps] = useState({}); // per materi: urutan bagian yang diketuk, misalnya ku, ku, da = [0, 0, 1]
+  const [taps, setTaps] = useState({}); // per bacaan: urutan bagian yang diketuk, misalnya ku, ku, da = [0, 0, 1]
   const [times, setTimes] = useState({}); // milidetik sampai dinilai pertama kali
   const [started, setStarted] = useState(false); // false = hitungan mundur
   const [reviewing, setReviewing] = useState(false);
   const [capital, setCapital] = useState(false);
   const [saved, setSaved] = useState(null);
+  const [checks, setChecks] = useState({}); // per bacaan: milidetik saat tiap bagian ditandai tepat, misalnya [1800, null]
+  const [slow, setSlow] = useState(false); // waktu bacaan sekarang sudah melewati batas
+  const onSlow = useCallback((value) => setSlow(value), []);
   const speak = useIndonesianVoice();
-  const elapsed = useStopwatch(started && !reviewing ? items[index] : null);
   const [before] = useState(() => new Map(preExam.map((i) => [i.text, i.duration_ms])));
+  const drilling = DRILL_STAGES.includes(stage.number) && !exam; // ujian tidak boleh ditambah soal
+  const evaluation = useRpc("getEvaluation", drilling ? { child_id: childId } : null);
+  const often = evaluation.data?.suku_kata.map((r) => r.text) ?? [];
 
-  const graded = items.filter((i) => grades[i]);
+  const repeatsOf = ({ id, text }) => splitParts(text).map((_, i) => (taps[id] ?? []).filter((t) => t === i).length);
+  const checksOf = ({ id, text }) => splitParts(text).map((_, i) => checks[id]?.[i] ?? null);
+  const entry = (text, round, drill) => ({ id: `${drill ? "u:" : ""}${text}#${round}`, text, round, drill });
+  // Materi yang bermasalah ditambahkan lagi di ujung sampai bacaannya bersih.
+  const requeue = (queue, results, durations) => {
+    for (const e of queue) {
+      const reading = { result: results[e.id], repeats: repeatsOf(e), duration_ms: durations[e.id] };
+      if (reading.result && needsAgain(reading, slowMs)) queue.push(entry(e.text, e.round + 1, e.drill));
+    }
+    return queue;
+  };
+  // Antrean bacaan. Di tahap 3 dan 4, suku kata yang diulang dipadukan menjadi latihan tambahan di ujung.
+  const queueFor = (results, durations) => {
+    const queue = initialItems.map((text) => entry(text, 1, false));
+    if (exam) return queue;
+    requeue(queue, results, durations);
+    if (!drilling) return queue;
+    const drills = drillPairs(repeatedSyllables(queue, repeatsOf), often).map((text) => entry(text, 1, true));
+    return [...queue, ...requeue(drills, results, durations)];
+  };
+  const items = queueFor(grades, times);
+  const elapsed = useStopwatch(started && !reviewing ? items[index].id : null);
+
+  const graded = items.filter((i) => grades[i.id]);
   const dirty = !saved && (graded.length > 0 || Object.values(taps).some((t) => t.length > 0));
-  const repeatsOf = (text) => splitParts(text).map((_, i) => (taps[text] ?? []).filter((t) => t === i).length);
-  const blocker = useBlocker(dirty);
-  useEffect(() => {
-    if (blocker.state !== "blocked") return;
-    if (window.confirm("Penilaian sesi ini belum disimpan. Yakin mau keluar?")) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useLeaveGuard(dirty, "Penilaian sesi ini belum disimpan. Yakin mau keluar?");
 
-  const grade = (result) => {
-    const text = items[index];
-    setGrades({ ...grades, [text]: result });
+  // `at`: waktu baca yang dicatat, bila sudah diukur sebelumnya (lancar otomatis).
+  const grade = (result, at) => {
+    const { id } = items[index];
+    const results = { ...grades, [id]: result };
+    setGrades(results);
     // Kembali untuk membetulkan nilai tidak mengubah waktu bacanya.
-    if (times[text] == null) setTimes({ ...times, [text]: elapsed() });
-    if (index + 1 < items.length) setIndex(index + 1);
+    const recorded = times[id] == null ? { ...times, [id]: at ?? elapsed() } : times;
+    setTimes(recorded);
+    if (index + 1 < queueFor(results, recorded).length) setIndex(index + 1);
     else setReviewing(true);
   };
 
@@ -182,7 +245,7 @@ function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, 
   if (reviewing)
     return (
       <Review
-        {...{ kind, title, stage, childId, lessonId, grades, repeatsOf, times, slowMs, home, setSaved }}
+        {...{ kind, title, stage, childId, lessonId, grades, repeatsOf, checksOf, times, slowMs, home, setSaved }}
         items={graded}
         resume={graded.length < items.length && (() => {
           setReviewing(false);
@@ -191,21 +254,45 @@ function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, 
       />
     );
 
-  if (!started) return <Countdown tone={stage.number} onDone={() => setStarted(true)} />;
+  if (!started) return <Countdown tone={`tone-${stage.number}`} label="Siap-siap membaca" onDone={() => setStarted(true)} />;
 
-  const item = items[index];
-  const tapped = taps[item] ?? [];
-  const repeats = repeatsOf(item);
+  const { id, text: item, round, drill } = items[index];
+  const parts = splitParts(item);
+  const tapped = taps[id] ?? [];
+  const repeats = repeatsOf(items[index]);
+  const check = checksOf(items[index]);
+  const earlier =
+    round > 1 ? times[entry(item, round - 1, drill).id] : lessonId === "pra-ujian" && !drill ? before.get(item) : null;
+  // Tanda tepat berurutan dari kiri, melewati bagian yang diulang. Bacaan yang sudah dinilai tidak bisa ditandai lagi.
+  const nextPart = grades[id] ? -1 : parts.findIndex((_, i) => check[i] == null && !repeats[i]);
   const tap = (part) => {
-    setTaps({ ...taps, [item]: [...tapped, part] });
-    if (grades[item] === "lancar") setGrades({ ...grades, [item]: "ragu" }); // yang diulang bukan lancar
+    setTaps({ ...taps, [id]: [...tapped, part] });
+    if (grades[id] === "lancar") setGrades({ ...grades, [id]: "ragu" }); // yang diulang bukan lancar
   };
+  const markRight = (part) => {
+    const at = elapsed();
+    const next = check.map((c, i) => (i === part ? at : c));
+    setChecks({ ...checks, [id]: next });
+    // Satu-satunya jalan ke lancar: semua bagian tepat, tidak ada yang diulang, masih dalam batas waktu.
+    if (next.every((c) => c != null) && at <= slowMs) grade("lancar", at);
+  };
+  const marks = parts.map((_, i) => (repeats[i] ? "ulang" : check[i] != null ? "tepat" : i === nextPart ? "next" : null));
+  const right = check.filter((c) => c != null).length;
+  const repeated = repeats.some(Boolean);
+  let say = "Ayo, kamu bisa!";
+  if (repeated) say = "Huhu… ada yang diulang";
+  else if (slow) say = "Huhu… waktunya lewat";
+  else if (right) say = "Bagus, terus!";
+  let autoLabel = `Tepat ${right} dari ${parts.length}`;
+  if (grades[id] === "lancar") autoLabel = "Lancar";
+  else if (repeated) autoLabel = "Ada yang diulang";
+  else if (slow) autoLabel = "Lewat batas waktu";
   return (
     <main className={`session tone-${stage.number}`}>
       <header>
         <BackLink to={home}>Kembali</BackLink>
         <p>
-          <strong>{title}</strong>
+          <strong>{drill ? "Latihan suku kata" : title}</strong>
           <span>{index + 1} dari {items.length}</span>
         </p>
         <button
@@ -218,47 +305,53 @@ function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, 
       </header>
       <div className="steps" aria-hidden="true">
         {items.map((i, n) => (
-          <span key={i} className={n === index ? "now" : grades[i] ? "done" : ""} />
+          <span key={i.id} className={`${n === index ? "now" : grades[i.id] ? "done" : ""} ${i.drill ? "drill" : ""}`} />
         ))}
       </div>
 
       <div className="reading">
         <p className="clock">
-          <Timer key={item} elapsed={elapsed} recorded={times[item]} slowMs={slowMs} />
-          {lessonId === "pra-ujian" && before.get(item) != null && <small className={before.get(item) > slowMs ? "slow" : ""}>Tadi {formatSeconds(before.get(item))}</small>}
+          <Timer key={id} elapsed={elapsed} recorded={times[id]} slowMs={slowMs} alarm={!exam} onSlow={onSlow} />
+          {earlier != null && <small className={earlier > slowMs ? "slow" : ""}>Tadi {formatSeconds(earlier)}</small>}
+          {round > 1 && <strong className="again">Baca lagi sampai lancar!</strong>}
+          {drill && round === 1 && <strong className="again">Suku kata yang tadi diulang</strong>}
         </p>
         <div className="reading-text" aria-live="polite">
-          <Blocks key={item} text={capital ? item.toUpperCase() : item} />
+          <Blocks key={id} text={capital ? item.toUpperCase() : item} marks={marks} />
         </div>
+        {!exam && <LiveMood sad={repeated || slow} cause={`${id}-${tapped.length}-${slow}`} say={say} />}
       </div>
 
       <div className="controls">
         <div className="repeats" role="group" aria-labelledby="petunjuk-ulang">
-          <p id="petunjuk-ulang">Ketuk setiap kali anak salah atau mengulang</p>
+          <p id="petunjuk-ulang">Ketuk ✓ berurutan setiap bagian yang dibaca tepat, ↻ setiap kali anak salah atau mengulang. Ketukan tidak bisa dibatalkan.</p>
           <div>
-            {splitParts(item).map((part, i) => (
-              <button
-                key={i}
-                className={`btn ${repeats[i] ? "counted" : ""}`}
-                disabled={repeats[i] >= 99}
-                aria-label={`${bare(part)}, diulang ${repeats[i]} kali`}
-                onClick={() => tap(i)}
-              >
-                {bare(part)} <b>{repeats[i]}×</b>
-              </button>
+            {parts.map((part, i) => (
+              <div key={i} className={`part ${repeats[i] ? "part-ulang" : check[i] != null ? "part-tepat" : ""}`}>
+                <button
+                  className="btn part-ok"
+                  aria-pressed={check[i] != null}
+                  disabled={i !== nextPart}
+                  aria-label={`${bare(part)} tepat`}
+                  onClick={() => markRight(i)}
+                >
+                  <span aria-hidden="true">✓</span> {bare(part)}
+                </button>
+                <button
+                  className={`btn part-again ${repeats[i] ? "counted" : ""}`}
+                  disabled={check[i] != null || repeats[i] >= 99} // yang sudah tepat dianggap sudah bisa
+                  aria-label={`${bare(part)} diulang, sudah ${repeats[i]} kali`}
+                  onClick={() => tap(i)}
+                >
+                  <span aria-hidden="true">↻</span> <b>{repeats[i]}×</b>
+                </button>
+              </div>
             ))}
           </div>
         </div>
 
         <div className="tools">
           <Tool icon="kembali" disabled={index === 0} onClick={() => setIndex(index - 1)}>Sebelumnya</Tool>
-          <Tool
-            icon="batal"
-            disabled={!tapped.length}
-            onClick={() => setTaps({ ...taps, [item]: tapped.slice(0, -1) })}
-          >
-            Batalkan hitungan
-          </Tool>
           {stage.number === 1 && (
             <Tool icon="huruf" onClick={() => setCapital(!capital)}>
               {capital ? "Pakai huruf kecil" : "Pakai huruf besar"}
@@ -268,16 +361,21 @@ function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, 
         </div>
 
         <div className="grades" role="group" aria-label="Penilaian orang tua">
-          {Object.entries(RESULTS).map(([key, r]) => (
+          <p className={`grade grade-lancar grade-auto ${grades[id] === "lancar" ? "reached" : ""}`} aria-live="polite">
+            <Face result="lancar" />
+            <span>{autoLabel}</span>
+            <small>otomatis</small>
+          </p>
+          {["ragu", "belum"].map((key) => (
             <button
               key={key}
               className={`grade grade-${key}`}
-              aria-pressed={grades[item] === key}
-              disabled={key === "lancar" && tapped.length > 0}
+              aria-pressed={grades[id] === key}
+              disabled={Boolean(grades[id]) && RANK[key] > RANK[grades[id]]} // nilai hanya boleh diturunkan
               onClick={() => grade(key)}
             >
               <Face result={key} />
-              {r.label}
+              {RESULTS[key].label}
             </button>
           ))}
         </div>
@@ -286,20 +384,13 @@ function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, 
   );
 }
 
-function useFocusOnOpen() {
-  const ref = useRef(null);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    ref.current?.focus();
-  }, []);
-  return ref;
-}
-
-function Review({ kind, title, stage, childId, lessonId, items, grades, repeatsOf, times, slowMs, home, setSaved, resume }) {
+function Review({ kind, title, stage, childId, lessonId, items, grades, repeatsOf, checksOf, times, slowMs, home, setSaved, resume }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const heading = useFocusOnOpen();
+  const readings = items.filter((i) => !i.drill);
+  const drills = items.filter((i) => i.drill);
 
   const save = async () => {
     setBusy(true);
@@ -310,14 +401,16 @@ function Review({ kind, title, stage, childId, lessonId, items, grades, repeatsO
         kind,
         lesson: lessonId ?? null,
         note,
-        items: items.map((text) => ({
-          text,
-          result: grades[text],
-          repeats: repeatsOf(text),
-          duration_ms: times[text],
+        items: readings.map((i) => ({
+          text: i.text,
+          result: grades[i.id],
+          repeats: repeatsOf(i),
+          duration_ms: times[i.id],
+          checks: checksOf(i),
+          undos: 0, // hitungan tidak bisa dibatalkan
         })),
       };
-      setSaved(await api(`/children/${childId}/attempts`, { method: "POST", body }));
+      setSaved(await rpc("saveAttempt", { child_id: childId, ...body }));
     } catch (e) {
       setError(e.message);
       setBusy(false);
@@ -328,20 +421,14 @@ function Review({ kind, title, stage, childId, lessonId, items, grades, repeatsO
     <main className="page sheet">
       <h1 ref={heading} tabIndex={-1}>Periksa penilaian</h1>
       <p>{title}. Nilai dan waktu di bawah sudah terkunci. Waktu berwarna merah melewati batas {slowMs / 1000} detik.</p>
-      <ul className="review-list">
-        {items.map((item) => (
-          <li key={item} className={`row-${grades[item]}`}>
-            <span>
-              {item}
-              <small>
-                <span className={times[item] > slowMs ? "slow" : ""}>{formatSeconds(times[item])}</span>
-                {repeatsOf(item).some(Boolean) && `, diulang: ${repeatsText(item, repeatsOf(item))}`}
-              </small>
-            </span>
-            <b><span aria-hidden="true">{RESULTS[grades[item]].mark}</span> {RESULTS[grades[item]].label}</b>
-          </li>
-        ))}
-      </ul>
+      <ReviewList {...{ items: readings, grades, repeatsOf, times, slowMs }} />
+      {drills.length > 0 && (
+        <>
+          <h2>Latihan suku kata yang diulang</h2>
+          <p>Pasangan suku kata yang tadi diulang. Hanya untuk berlatih, tidak ikut disimpan dan tidak memengaruhi nilai.</p>
+          <ReviewList {...{ items: drills, grades, repeatsOf, times, slowMs }} />
+        </>
+      )}
       <label>
         Catatan (boleh dikosongkan)
         <textarea
@@ -354,11 +441,31 @@ function Review({ kind, title, stage, childId, lessonId, items, grades, repeatsO
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button className="btn btn-main" disabled={busy} onClick={save}>{busy ? "Menyimpan…" : "Simpan hasil"}</button>
+        <button className="btn btn-main" disabled={busy || !readings.length} onClick={save}>{busy ? "Menyimpan…" : "Simpan hasil"}</button>
         {resume && <button className="btn" disabled={busy} onClick={resume}>Lanjutkan bacaan</button>}
         <Link className="btn btn-quiet" to={home}>Keluar tanpa menyimpan</Link>
       </div>
     </main>
+  );
+}
+
+function ReviewList({ items, grades, repeatsOf, times, slowMs }) {
+  return (
+    <ul className="review-list">
+      {items.map((item) => (
+        <li key={item.id} className={`row-${grades[item.id]}`}>
+          <span>
+            {item.text}
+            <small>
+              {item.round > 1 && `Bacaan ke-${item.round}, `}
+              <span className={times[item.id] > slowMs ? "slow" : ""}>{formatSeconds(times[item.id])}</span>
+              {repeatsOf(item).some(Boolean) && `, diulang: ${repeatsText(item.text, repeatsOf(item))}`}
+            </small>
+          </span>
+          <b><span aria-hidden="true">{RESULTS[grades[item.id]].mark}</span> {RESULTS[grades[item.id]].label}</b>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -371,6 +478,7 @@ function nextStep({ saved, stage, nextStage, preExamLeft, home, childId }) {
     return nextStage && { to: `/anak/${childId}/tahap/${nextStage.number}`, label: `Lanjut ke tahap ${nextStage.number}` };
   }
   if (saved.lesson === "pra-ujian") return preExamLeft ? null : exam;
+  if (!saved.passed) return null; // ulangi latihan ini dulu
   const last = preExamLeft ? preExam : exam;
   const lesson = stage.lessons[stage.lessons.findIndex((l) => l.id === saved.lesson) + 1];
   return lesson ? { to: `${home}/latihan/${lesson.id}`, label: `Latihan berikutnya: ${lesson.title}` } : last;
@@ -380,10 +488,8 @@ function Result({ saved, stage, home, childId, again, preExam, slowMs }) {
   const { curriculum } = useApp();
   const heading = useFocusOnOpen();
   const exam = saved.kind === "ujian";
-  // Aturannya harus sama dengan _pre_exam di BE/app/main.py.
-  const attention = saved.items.filter(
-    (i) => i.result !== "lancar" || i.repeats?.some(Boolean) || i.duration_ms > slowMs,
-  );
+  const latest = [...new Map(saved.items.map((i) => [i.text, i])).values()]; // bacaan terakhir tiap materi
+  const attention = latest.filter((i) => needsAgain(i, slowMs));
   // Isi pra ujian sekarang: yang baru saja bermasalah, ditambah yang lama dan belum dibaca lagi.
   const preExamLeft = attention.length > 0 || preExam.some((p) => !saved.items.some((i) => i.text === p.text));
   const next = curriculum.stages.find((s) => s.number === stage.number + 1);
@@ -391,17 +497,21 @@ function Result({ saved, stage, home, childId, again, preExam, slowMs }) {
   const step = nextStep({ saved, stage, nextStage: next, preExamLeft, home, childId });
 
   const canRepeat = !exam || !preExamLeft; // ujian menunggu pra ujian lulus
+  // Riang hanya bila lulus dan bacaan terakhir tiap materi lancar, tanpa diulang, dalam batas waktu.
+  const happy = (saved.lesson === "pra-ujian" ? !preExamLeft : saved.passed) && attention.length === 0;
 
-  let title = "Latihan tersimpan";
-  let message = null;
+  let title = saved.passed ? "Latihan lulus!" : "Latihan belum lulus";
+  let message = saved.passed
+    ? null
+    : `Latihan lulus setelah semua materinya dibaca lancar, tanpa diulang, paling lama ${slowMs / 1000} detik.`;
   if (saved.lesson === "pra-ujian") {
     title = preExamLeft ? "Pra ujian belum lulus" : "Pra ujian lulus!";
     message = preExamLeft
       ? `Ujian terbuka setelah semua materi pra ujian dibaca lancar, tanpa diulang, paling lama ${slowMs / 1000} detik.`
       : `Ujian tahap ${stage.number} sekarang terbuka.`;
   } else if (exam && !saved.passed) {
-    title = "Belum lulus, tidak apa-apa";
-    message = `Nilai lulus adalah ${curriculum.pass_score}. Luluskan materi di bawah lewat pra ujian, lalu coba ujian lagi.`;
+    title = "Ujian belum lulus, wajib diulang";
+    message = "Ujian lulus bila semua soal dibaca lancar tanpa diulang. Luluskan materi di bawah lewat pra ujian, lalu ulangi ujiannya.";
   } else if (exam) {
     title = `Lulus tahap ${stage.number}!`;
     message = next
@@ -413,7 +523,10 @@ function Result({ saved, stage, home, childId, again, preExam, slowMs }) {
     <main className="page sheet">
       <BackLink to={home}>Kembali ke tahap {stage.number}</BackLink>
       <h1 ref={heading} tabIndex={-1}>{title}</h1>
-      <p className={`score tone-${stage.number}`}><strong>{saved.score}</strong> dari 100</p>
+      <ResultMood happy={happy}>
+        <p className={`score tone-${stage.number}`}><strong>{saved.score}</strong> dari 100</p>
+      </ResultMood>
+      {saved.items.length > latest.length && <p>Nilai dihitung dari bacaan pertama tiap materi.</p>}
       {message && <p>{message}</p>}
       {attention.length > 0 ? (
         <>
@@ -433,6 +546,7 @@ function Result({ saved, stage, home, childId, again, preExam, slowMs }) {
         <Link className="btn" to={`/anak/${childId}/perkembangan`}>Lihat perkembangan</Link>
         <Link className="btn" to="/">Beranda</Link>
       </div>
+      {!exam && <RestPicker />}
     </main>
   );
 }

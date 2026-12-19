@@ -6,16 +6,23 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "proto": "buf generate"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "^2.4.1",
+    "@connectrpc/connect-web": "^2.4.1",
     "@fontsource-variable/baloo-2": "^5.3.1",
     "@fontsource/andika": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "sweetalert2": "^11.26.28"
   },
   "devDependencies": {
+    "@bufbuild/buf": "^1.76.0",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
     "@vitejs/plugin-react": "^6.3.1",
     "vite": "^8.4.2"
   }

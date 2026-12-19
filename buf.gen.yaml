@@ -1,0 +1,9 @@
+# Kode gRPC FE dari skema di backend. Jalankan: npm run proto
+version: v2
+inputs:
+  - directory: ../BelajarMembacaBE/app/rpc
+plugins:
+  - local: ["node", "node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]
+    out: src/gen
+    opt: target=js
+clean: true

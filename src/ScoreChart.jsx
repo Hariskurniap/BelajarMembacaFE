@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react";
 
 // Ukuran dasar; dikalikan ukuran huruf halaman supaya tetap terbaca di TV.
 const BASE = { height: 200, top: 12, right: 4, bottom: 8, left: 34 };
-const KINDS = { latihan: "Latihan", ujian: "Ujian" };
 
 /** Satu kolom per sesi, urut dari yang paling lama. Daftar riwayat di bawahnya memuat angka yang sama. */
-export default function ScoreChart({ points, passScore }) {
+export default function ScoreChart({ points, passScore, testName }) {
   const box = useRef(null);
   const [{ width, scale }, setSize] = useState({ width: 0, scale: 1 });
   const [active, setActive] = useState(null);
@@ -35,10 +34,10 @@ export default function ScoreChart({ points, passScore }) {
       <figcaption>
         <span>Nilai {points.length} sesi terakhir, dari yang paling lama</span>
         <span className="chart-legend">
-          {Object.entries(KINDS).map(([key, label]) => (
+          {Object.entries({ latihan: "Latihan", ujian: testName }).map(([key, label]) => (
             <span key={key}><i className={`swatch bar-${key}`} /> {label}</span>
           ))}
-          <span><i className="swatch-line" /> Batas lulus ujian {passScore}</span>
+          <span><i className="swatch-line" /> Batas lulus {testName.toLowerCase()} {passScore}</span>
         </span>
       </figcaption>
       <div ref={box} className="chart-box" onPointerLeave={() => setActive(null)}>

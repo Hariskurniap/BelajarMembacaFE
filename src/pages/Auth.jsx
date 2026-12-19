@@ -1,20 +1,20 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api.js";
+import { rpc } from "../rpc.js";
 import { Blocks, useApp } from "../ui.jsx";
 
 const TEXT = {
   masuk: {
     title: "Masuk",
     action: "Masuk",
-    path: "/auth/login",
+    method: "login",
     other: "Belum punya akun?",
     link: ["/daftar", "Daftar dulu"],
   },
   daftar: {
     title: "Daftar akun orang tua",
     action: "Daftar",
-    path: "/auth/register",
+    method: "register",
     other: "Sudah punya akun?",
     link: ["/masuk", "Masuk"],
   },
@@ -35,7 +35,7 @@ export default function Auth({ mode }) {
     setBusy(true);
     setError("");
     try {
-      setUser(await api(text.path, { method: "POST", body: { email, password } }));
+      setUser(await rpc(text.method, { email, password }));
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -45,11 +45,11 @@ export default function Auth({ mode }) {
   return (
     <main className="auth">
       <section className="auth-intro">
-        <h1>Belajar Membaca</h1>
+        <h1>Portal Belajar</h1>
         <Blocks text="ba-ca" />
         <p>
-          Dampingi anak belajar membaca, dari huruf pertama sampai satu kalimat. Orang tua yang
-          menilai, dan perkembangannya tersimpan.
+          Dampingi anak belajar membaca, dari huruf pertama sampai satu kalimat, dan berhitung,
+          mulai dari penjumlahan yang ringan. Perkembangannya tersimpan.
         </p>
       </section>
       <form className="auth-form" onSubmit={submit}>

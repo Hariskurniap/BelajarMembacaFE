@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
-import { api } from "../api.js";
+import { rpc } from "../rpc.js";
 import ProfileFields, { toBody, toProfile } from "../ProfileFields.jsx";
 import TimeLimits from "../TimeLimits.jsx";
+import { KINDS } from "../ui.jsx";
+import { ask } from "../dialog.js";
 
 export default function ChildData() {
   const { data, reload, reloadChildren } = useOutletContext();
@@ -22,16 +24,24 @@ export default function ChildData() {
   const save = (e) => {
     e.preventDefault();
     run(async () => {
-      await api(`/children/${child.id}`, { method: "PATCH", body: toBody(profile) });
+      const body = toBody(profile);
+      await rpc("updateChild", { child_id: child.id, ...body, fields: Object.keys(body) });
       reload();
       reloadChildren();
       setMessage({ text: "Data anak tersimpan." });
     });
   };
-  const remove = () => {
-    if (!window.confirm(`Hapus ${child.name} beserta semua riwayat belajarnya? Ini tidak bisa dibatalkan.`)) return;
+  const remove = async () => {
+    const sure = await ask({
+      title: `Hapus ${child.name}?`,
+      text: "Semua riwayat belajarnya ikut terhapus. Ini tidak bisa dibatalkan.",
+      yes: "Ya, hapus",
+      icon: "warning",
+      danger: true,
+    });
+    if (!sure) return;
     run(async () => {
-      await api(`/children/${child.id}`, { method: "DELETE" });
+      await rpc("deleteChild", { child_id: child.id });
       navigate("/"); // halaman utama memuat ulang daftar anak
     });
   };
@@ -46,7 +56,18 @@ export default function ChildData() {
           <button className="btn btn-main">Simpan</button>
           {message && <p className={message.error ? "error" : "ok"} role="status">{message.text}</p>}
         </form>
-        <TimeLimits child={child} onSaved={reload} />
+        <TimeLimits child={child} field="time_limits" labels={KINDS} title="Batas waktu membaca" onSaved={reload}>
+          Materi yang dibaca lebih lama dari batas ini masuk pra ujian dan didahulukan di ujian.
+        </TimeLimits>
+        <TimeLimits
+          child={child}
+          field="arithmetic_time_limits"
+          labels={Object.fromEntries(Object.keys(child.arithmetic_time_limits).map((n) => [n, `Tahap ${n}`]))}
+          title="Batas waktu aritmatika"
+          onSaved={reload}
+        >
+          Berlaku per nomor tahap untuk mengenal angka, penjumlahan, dan pengurangan. Soal yang dijawab lebih lama dari batas ini ditanyakan lagi di latihan.
+        </TimeLimits>
         <section className="danger-zone card full">
           <h2>Hapus data</h2>
           <p>Menghapus {child.name} beserta semua riwayat latihan dan ujiannya.</p>

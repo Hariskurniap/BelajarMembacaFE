@@ -60,12 +60,13 @@ function Sentence({ text }) {
 }
 
 /** Teks bacaan: tiap suku kata satu balok, sedangkan kalimat ditulis utuh. Ukurannya mengikuti wadahnya. */
-export function Blocks({ text }) {
+export function Blocks({ text, marks }) {
   if (text.includes(" ")) return <Sentence text={text} />;
   const parts = text.split("-");
+  const chars = parts.reduce((n, part) => n + Math.max(part.length, 1.25), 0); // balok satu huruf punya lebar minimal
   return (
-    <div className="blocks" style={{ "--chars": parts.join("").length, "--parts": parts.length }}>
-      <p>{parts.map((part, i) => <span key={i} className="block">{part}</span>)}</p>
+    <div className="blocks" style={{ "--chars": chars, "--parts": parts.length }}>
+      <p>{parts.map((part, i) => <span key={i} className={`block ${marks?.[i] ? `block-${marks[i]}` : ""}`}>{part}</span>)}</p>
     </div>
   );
 }

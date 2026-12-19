@@ -1,8 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Permintaan /api diteruskan ke backend, sehingga cookie login tetap satu alamat.
-const proxy = { "/api": "http://127.0.0.1:8010" };
+// Panggilan gRPC-Web (/rpc) diteruskan ke backend, sehingga cookie login tetap satu alamat.
+const proxy = { "/rpc": "http://127.0.0.1:8010" };
 
 export default defineConfig({
   plugins: [react()],

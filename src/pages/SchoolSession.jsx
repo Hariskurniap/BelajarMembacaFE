@@ -5,7 +5,7 @@ import { ResultMood } from "../Mood.jsx";
 import { RestPicker } from "../Rest.jsx";
 import { MistakeList, Stars, subjectTone, unitTone } from "../school.jsx";
 import { shuffle, Tool, useFocusOnOpen, useLeaveGuard, useStopwatch } from "../sessionParts.jsx";
-import { BackLink, Failed, Loading, useIndonesianVoice } from "../ui.jsx";
+import { BackLink, ChildTag, Failed, Loading, useIndonesianVoice } from "../ui.jsx";
 
 const PRAISE_MS = 1000; // lama tulisan "Benar!" sebelum soal berikutnya
 const GUARD_MS = 300; // supaya ketukan ganda tidak ikut menjawab soal berikutnya
@@ -133,6 +133,7 @@ function Quiz({ kind, title, questions, childId, grade, subject, number, home, t
         <p>
           <strong>{practice ? "Latihan" : "Tes"}: {title}</strong>
           <span>{index + 1} dari {queue.length}</span>
+          <ChildTag />
         </p>
         <button
           className="btn btn-quiet"

@@ -34,3 +34,12 @@ export function formatTime(ms) {
   if (seconds < 60) return `${seconds.toLocaleString("id-ID", { maximumFractionDigits: 1 })} detik`;
   return `${Math.floor(seconds / 60)} menit ${Math.round(seconds % 60)} detik`;
 }
+
+/**
+ * Ketik nama gambar: satu tombol untuk kata `word` yang sudah terisi `filled` huruf.
+ * Hasilnya true bila huruf itu benar dan mengisi kotak berikutnya. Aturannya sama dengan type_word() di BE/app/games.py.
+ */
+export const typeKey = (word, filled, key) => word[filled] === key;
+
+/** Huruf a–z dari tombol keyboard, selain itu null (Shift, angka, spasi, dan lain-lain tidak dihitung). */
+export const letterOf = (key) => (/^[a-z]$/i.test(key) ? key.toLowerCase() : null);

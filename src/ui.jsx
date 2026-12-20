@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
+import { useRpc } from "./rpc.js";
 
 /** { user, setUser, curriculum } */
 export const AppContext = createContext(null);
@@ -182,4 +183,12 @@ export function useIndonesianVoice() {
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(speech);
   };
+}
+
+/** Nama anak di layar penuh (latihan, ujian, permainan), supaya jelas siapa yang sedang mengerjakan. */
+export function ChildTag() {
+  const { childId } = useParams();
+  const { data } = useRpc("listChildren", {});
+  const child = data?.find((c) => String(c.id) === childId);
+  return child ? <small className="child-tag">👤 {child.name}</small> : null;
 }

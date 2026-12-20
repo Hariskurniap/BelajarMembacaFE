@@ -7,6 +7,8 @@ import { AppContext, BackLink, Failed, Loading, useApp } from "./ui.jsx";
 import Arithmetic, { ArithmeticStage, ArithmeticTopic } from "./pages/Arithmetic.jsx";
 import ArithmeticProgress from "./pages/ArithmeticProgress.jsx";
 import ArithmeticSession from "./pages/ArithmeticSession.jsx";
+import Calendar from "./pages/Calendar.jsx";
+import ChoosePlayer from "./pages/ChoosePlayer.jsx";
 import Auth from "./pages/Auth.jsx";
 import ChildData from "./pages/ChildData.jsx";
 import Children from "./pages/Children.jsx";
@@ -17,6 +19,9 @@ import GamesProgress from "./pages/GamesProgress.jsx";
 import Language from "./pages/Language.jsx";
 import Learn from "./pages/Learn.jsx";
 import Portal from "./pages/Portal.jsx";
+import PlayTogether from "./pages/PlayTogether.jsx";
+import SnakesLadders from "./pages/SnakesLadders.jsx";
+import Chess from "./pages/Chess.jsx";
 import Potential from "./pages/Potential.jsx";
 import Grade, { SchoolSubject } from "./pages/School.jsx";
 import SchoolProgress from "./pages/SchoolProgress.jsx";
@@ -77,15 +82,11 @@ function Shell() {
   const [error, setError] = useState("");
   const children = useRpc("listChildren", {});
 
-  // Menu selalu menunjuk ke satu anak: yang sedang dibuka, yang tadi dibuka, atau yang terakhir belajar.
+  // Menu hanya menunjuk ke anak yang sedang dibuka. Di luar halaman anak, bila anaknya lebih dari satu,
+  // Belajar, Permainan, dan Perkembangan meminta orang tua memilih anak dulu supaya hasilnya tidak tertukar.
   const openId = useMatch("/anak/:childId/*")?.params.childId;
-  const [lastId, setLastId] = useState(openId);
-  useEffect(() => {
-    if (openId) setLastId(openId);
-  }, [openId]);
   const list = children.data ?? [];
-  const recent = [...list].sort((a, b) => (b.last_activity ?? "").localeCompare(a.last_activity ?? ""));
-  const child = list.find((c) => String(c.id) === (openId ?? lastId)) ?? recent[0];
+  const child = openId ? list.find((c) => String(c.id) === openId) : list.length === 1 ? list[0] : null;
 
   const logout = async () => {
     try {
@@ -105,7 +106,7 @@ function Shell() {
         </div>
         {error && <p className="error" role="alert">{error}</p>}
       </header>
-      <Menu child={child} />
+      <Menu child={child} many={list.length > 1} />
       <main className="page">
         <Outlet context={children} />
       </main>
@@ -115,7 +116,7 @@ function Shell() {
 
 function ChildArea() {
   const { childId } = useParams();
-  const { reload: reloadChildren } = useOutletContext();
+  const { reload: reloadChildren, data: children } = useOutletContext();
   const inStage = useMatch("/anak/:childId/tahap/:number");
   const inTopic = useMatch("/anak/:childId/aritmatika/:topic");
   const inArithmeticStage = useMatch("/anak/:childId/aritmatika/:topic/:number");
@@ -123,6 +124,7 @@ function ChildArea() {
   const inUnits = useMatch("/anak/:childId/kelas/:grade/:subject");
   const page = useMatch("/anak/:childId/:page")?.params.page;
   const inGame = useMatch("/anak/:childId/permainan/:game");
+  const inProgress = useMatch("/anak/:childId/perkembangan/*");
   const inSubject = page === "membaca" || page === "aritmatika";
   const progress = useRpc("getProgress", { child_id: childId });
   if (progress.error)
@@ -152,7 +154,15 @@ function ChildArea() {
         ) : (
           <BackLink to="/">Kembali ke beranda</BackLink>
         )}
-        <p className="child-name">{progress.data.child.name}</p>
+        <p className="child-name">
+          <span className={`avatar avatar-small tone-${(progress.data.child.id % 7) + 1}`} aria-hidden="true">{progress.data.child.name[0].toUpperCase()}</span>
+          {progress.data.child.name}
+          {children?.length > 1 && (
+            <Link className="btn btn-quiet change-child" to={`/pilih/${page === "permainan" || inGame ? "permainan" : page === "perkembangan" || inProgress ? "perkembangan" : "belajar"}`}>
+              Ganti anak
+            </Link>
+          )}
+        </p>
       </div>
       <Outlet context={{ ...progress, reloadChildren }} />
     </>
@@ -188,6 +198,7 @@ export const router = createHiddenAddressRouter([
             children: [
               { path: "/", element: <Children /> },
               { path: "/kurikulum", element: <Curriculum /> },
+              { path: "/pilih/:target", element: <ChoosePlayer /> },
               {
                 path: "/anak/:childId",
                 element: <ChildArea />,
@@ -208,6 +219,7 @@ export const router = createHiddenAddressRouter([
                   { path: "perkembangan/permainan", element: <GamesProgress /> },
                   { path: "perkembangan/bahasa", element: <Language /> },
                   { path: "perkembangan/potensi", element: <Potential /> },
+                  { path: "perkembangan/kalender", element: <Calendar /> },
                   { path: "data", element: <ChildData key="data" /> },
                 ],
               },
@@ -220,6 +232,9 @@ export const router = createHiddenAddressRouter([
           { path: "/anak/:childId/aritmatika/:topic/:number/ujian", element: <ArithmeticSession key="hitung-ujian" kind="ujian" /> },
           { path: "/anak/:childId/kelas/:grade/:subject/:kind/:number", element: <SchoolSession /> },
           { path: "/anak/:childId/permainan/:game/:level", element: <GamePlay /> },
+          { path: "/anak/:childId/main-bersama", element: <PlayTogether /> },
+          { path: "/anak/:childId/ular-tangga", element: <SnakesLadders /> },
+          { path: "/anak/:childId/catur", element: <Chess /> },
         ],
       },
       { path: "*", element: <NotFound /> },

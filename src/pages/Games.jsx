@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { rpc, useRpc } from "../rpc.js";
 import ChoiceCards from "../ChoiceCards.jsx";
-import { ARROWS, DIR_NAMES, formatTime, hop, KEYS, parse } from "../games.js";
-import { BackLink, Failed, Loading } from "../ui.jsx";
+import { ARROWS, DIR_NAMES, formatTime, hop, KEYS, letterOf, parse, typeKey } from "../games.js";
+import { cheer, tetot, ting } from "../sounds.js";
+import { RACE } from "../race.js";
+import { SNAKES_GAME } from "../snakes.js";
+import { CHESS_GAME } from "../chess.js";
+import { BackLink, ChildTag, Failed, Loading } from "../ui.jsx";
 
-const TONES = { pola: "tone-5", labirin: "tone-3", kelinci: "tone-7" };
+const TONES = { pola: "tone-5", labirin: "tone-3", kelinci: "tone-7", ketik: "tone-4", hilang: "tone-8" };
 /** Permainan peta: aturannya sama, gambarnya berbeda. */
 const THEMES = {
   kelinci: { actor: "🐰", actorName: "Kelinci", target: "🥕", targetName: "wortel", wall: "🪨", done: "Hebat! Semua wortel termakan." },
@@ -40,7 +44,7 @@ function HowTo({ game, compact }) {
 }
 
 /** Panduan yang muncul di layar main: otomatis saat pertama kali, dan dari tombol "?". */
-function HowToDialog({ game, onClose }) {
+export function HowToDialog({ game, onClose }) {
   useEffect(() => {
     const close = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", close);
@@ -66,20 +70,58 @@ export default function Games() {
   return (
     <>
       <h1>Mau main apa?</h1>
-      <p>Permainan untuk mengasah logika. Setiap permainan menjelaskan tujuan dan cara bermainnya sebelum dimulai.</p>
+      <p>Permainan untuk mengasah logika dan mengenal huruf. Setiap permainan menjelaskan tujuan dan cara bermainnya sebelum dimulai.</p>
       <ChoiceCards
-        choices={data.games.map((g) => ({
-          to: `/anak/${childId}/permainan/${g.id}`,
-          title: g.title,
-          example: g.example,
-          tone: TONES[g.id],
-          about: (
-            <>
-              <p>{g.about}</p>
-              <small>{doneCount(g)} dari {levelsOf(g).length} level selesai</small>
-            </>
-          ),
-        }))}
+        choices={[
+          {
+            to: `/anak/${childId}/main-bersama`,
+            title: RACE.title,
+            example: RACE.example,
+            tone: "tone-2",
+            about: (
+              <>
+                <p>{RACE.about}</p>
+                <small>👨‍👧 Main berdua di satu layar</small>
+              </>
+            ),
+          },
+          {
+            to: `/anak/${childId}/ular-tangga`,
+            title: SNAKES_GAME.title,
+            example: SNAKES_GAME.example,
+            tone: "tone-1",
+            about: (
+              <>
+                <p>{SNAKES_GAME.about}</p>
+                <small>👨‍👩‍👧 2–3 pemain di satu layar</small>
+              </>
+            ),
+          },
+          {
+            to: `/anak/${childId}/catur`,
+            title: CHESS_GAME.title,
+            example: CHESS_GAME.example,
+            tone: "tone-3",
+            about: (
+              <>
+                <p>{CHESS_GAME.about}</p>
+                <small>🤖 Lawan bot atau 👨‍👩‍👧 orang tua</small>
+              </>
+            ),
+          },
+          ...data.games.map((g) => ({
+            to: `/anak/${childId}/permainan/${g.id}`,
+            title: g.title,
+            example: g.example,
+            tone: TONES[g.id],
+            about: (
+              <>
+                <p>{g.about}</p>
+                <small>{doneCount(g)} dari {levelsOf(g).length} level selesai</small>
+              </>
+            ),
+          })),
+        ]}
       />
     </>
   );
@@ -177,7 +219,7 @@ export function GamePlay() {
   if (!level || number > Math.max(game.unlocked, opened)) return <Navigate to={`/anak/${childId}/permainan/${id}`} replace />;
   const chapter = game.chapters.find((c) => c.levels.includes(level));
   const showHelp = help ?? (number === 1 && doneCount(game) === 0);
-  const Play = THEMES[game.id] ? GridPlay : PatternPlay;
+  const Play = THEMES[game.id] ? GridPlay : TYPING.includes(game.id) ? TypePlay : PatternPlay;
   const props = { childId, game, level, onSaved: reload, home: `/anak/${childId}/permainan/${game.id}`, paused: showHelp };
 
   return (
@@ -187,6 +229,7 @@ export function GamePlay() {
         <p>
           <strong>{game.title} · Level {level.number}</strong>
           <span>{chapter.title}</span>
+          <ChildTag />
         </p>
         <button className="btn help-btn" onClick={() => setHelp(true)} aria-label="Cara bermain">?</button>
       </header>
@@ -487,6 +530,208 @@ function GridPlay({ childId, game, level, onSaved, home, paused }) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// ---------- Ketik nama gambar ----------
+
+const TYPING = ["ketik", "hilang"]; // dimainkan dengan mengetik huruf
+const HINT_AFTER = 3; // salah berturut-turut di kotak yang sama sebelum hurufnya dibayangkan
+const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
+
+function speak(word) {
+  if (!canSpeak) return;
+  speechSynthesis.cancel();
+  const say = new SpeechSynthesisUtterance(word);
+  say.lang = "id-ID";
+  say.rate = 0.8;
+  speechSynthesis.speak(say);
+}
+
+/** Huruf yang harus diketik: yang bertanda _ di tampilan, berurutan dari kiri. */
+const toType = ([, word, shown]) => [...word].filter((_, i) => shown[i] === "_").join("");
+
+/**
+ * Ketik nama gambar dan Huruf yang hilang. Tampilan tiap kata: huruf yang sudah tampil, _ untuk huruf yang harus
+ * diketik. Ketik nama gambar menyembunyikan semua huruf.
+ */
+function TypePlay({ childId, game, level, onSaved, home, paused }) {
+  const clock = useClock(paused);
+  const words = level.words; // [gambar, kata, tampilan]
+  const targets = words.map(toType);
+  const missing = game.id === "hilang";
+  const [index, setIndex] = useState(0);
+  const [keys, setKeys] = useState(() => words.map(() => "")); // semua tombol yang ditekan tiap kata
+  const [filled, setFilled] = useState(0);
+  const [streak, setStreak] = useState(0); // salah berturut-turut di kotak ini
+  const [flash, setFlash] = useState({ n: 0, ok: true });
+  const [final, setFinal] = useState(null);
+  const { saved, error, save, reset } = useSave(childId, game, level, onSaved);
+  const input = useRef(null);
+  const [picture, word, shown] = words[index];
+  const target = targets[index];
+  const wordDone = filled === target.length;
+  const done = final !== null;
+  const state = useRef();
+  state.current = { index, keys, filled, streak, paused, wordDone, done };
+
+  const press = (letter) => {
+    const now = state.current;
+    if (now.paused || now.wordDone || now.done) return;
+    clock.mark();
+    const current = targets[now.index];
+    const nextKeys = now.keys.map((k, i) => (i === now.index ? k + letter : k));
+    setKeys(nextKeys);
+    const ok = typeKey(current, now.filled, letter);
+    setFlash((f) => ({ n: f.n + 1, ok }));
+    if (!ok) {
+      tetot();
+      return setStreak(now.streak + 1);
+    }
+    setStreak(0);
+    setFilled(now.filled + 1);
+    if (now.filled + 1 < current.length) return ting();
+    cheer();
+    setTimeout(() => {
+      if (now.index + 1 < words.length) {
+        setIndex(now.index + 1);
+        setFilled(0);
+      } else {
+        const times = clock.times();
+        setFinal(times);
+        save({ answers: nextKeys, ...times });
+      }
+    }, 900);
+  };
+
+  // Keyboard fisik: tetap bisa mengetik walau kotak isian tidak sedang aktif.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target === input.current || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+      const letter = letterOf(e.key);
+      if (!letter) return;
+      e.preventDefault();
+      press(letter);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // Kotak isian aktif lagi setelah panduan ditutup, supaya keyboard HP muncul.
+  useEffect(() => {
+    if (!paused && !done) input.current?.focus({ preventScroll: true });
+  }, [paused, done, index]);
+
+  // Keyboard HP mengirim huruf lewat isian, bukan lewat keydown yang bisa dibaca.
+  const onInput = (e) => {
+    const typed = e.target.value;
+    e.target.value = "";
+    for (const ch of typed) {
+      const letter = letterOf(ch);
+      if (letter) press(letter);
+    }
+  };
+
+  const restart = () => {
+    reset();
+    clock.reset();
+    setIndex(0);
+    setKeys(words.map(() => ""));
+    setFilled(0);
+    setStreak(0);
+    setFlash({ n: 0, ok: true });
+    setFinal(null);
+  };
+
+  const letters = targets.reduce((sum, t) => sum + t.length, 0);
+  const pressed = keys.reduce((sum, k) => sum + k.length, 0);
+  const mistakes = pressed - targets.slice(0, index).reduce((sum, t) => sum + t.length, 0) - filled;
+  const accuracy = pressed ? Math.round((100 * (pressed - mistakes)) / pressed) : 100;
+
+  if (done && saved)
+    return (
+      <div className="game-main game-center">
+        <p className="game-message" role="status">{missing ? "Hebat! Semua kata sudah lengkap." : "Hebat! Semua gambar sudah diketik namanya."}</p>
+        <ul className="type-summary" aria-label="Kata yang diketik">
+          {words.map(([pic, w], i) => {
+            const wrong = keys[i].length - targets[i].length;
+            return (
+              <li key={i} className={wrong ? "type-had-wrong" : ""}>
+                <span aria-hidden="true">{pic}</span> {w}
+                <small>{wrong ? `salah ${wrong}×` : "✓"}</small>
+              </li>
+            );
+          })}
+        </ul>
+        <Win
+          saved={saved}
+          home={home}
+          again={restart}
+          note={
+            <>
+              {saved.mistakes ? `Salah ${saved.mistakes} kali dari ${saved.par} huruf.` : "Semua huruf tepat, tanpa salah!"}
+              <br />
+              <small>
+                Ketepatan {Math.round((100 * saved.par) / saved.steps)}% · waktu {formatTime(final.duration_ms)} · {formatTime(final.duration_ms / saved.par)} per huruf
+              </small>
+            </>
+          }
+        />
+      </div>
+    );
+
+  let message = missing ? "Huruf apa yang hilang? Ketik hurufnya." : "Gambar apa ini? Ketik namanya.";
+  if (done) message = error ? error.message : "Menyimpan…";
+  else if (wordDone) message = `Benar! ${word}`;
+  else if (flash.n && !flash.ok) message = streak >= HINT_AFTER ? "Lihat huruf samar di kotak, lalu ketik huruf itu." : "Tetot! Hurufnya belum tepat. Coba lagi.";
+
+  return (
+    <div className="game-main game-center type-main">
+      <div className="steps" aria-hidden="true">
+        {words.map((_, n) => <span key={n} className={n === index ? "now" : n < index ? "done" : ""} />)}
+      </div>
+      <p className={`game-message ${flash.n && !flash.ok && !wordDone ? "game-message-fail" : ""}`} role="status">{message}</p>
+      <div className="type-stage">
+        <div className={`type-picture ${wordDone ? "happy" : ""}`} role="img" aria-label="Gambar yang harus diketik namanya">{picture}</div>
+        {canSpeak && (
+          <button className="btn type-speak" onClick={() => (speak(word), input.current?.focus({ preventScroll: true }))} aria-label="Dengar nama gambar">
+            🔊
+          </button>
+        )}
+        <label className="type-boxes-wrap">
+          <span className="sr-only">{missing ? `Ketik ${target.length} huruf yang hilang` : `Ketik nama gambar, ${word.length} huruf`}</span>
+          <ol className={`type-boxes ${flash.n && !flash.ok && !wordDone ? `shake-${flash.n % 2}` : ""}`} style={{ "--letters": word.length }} aria-hidden="true">
+            {[...word].map((ch, i) => {
+              if (shown[i] !== "_") return <li key={i} className="type-given">{ch}</li>;
+              const slot = [...shown.slice(0, i)].filter((m) => m === "_").length; // urutan kotak kosong ini
+              return (
+                <li key={i} className={slot < filled ? "type-filled" : slot === filled ? "type-now" : ""}>
+                  {slot < filled ? ch : slot === filled && streak >= HINT_AFTER ? <span className="type-hint">{ch}</span> : ""}
+                </li>
+              );
+            })}
+          </ol>
+          <input
+            ref={input}
+            className="type-input"
+            onChange={onInput}
+            onKeyDown={(e) => e.repeat && e.preventDefault()} // menahan tombol tidak dihitung berkali-kali
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="text"
+            enterKeyHint="next"
+            disabled={done}
+          />
+        </label>
+      </div>
+      <p className="game-goal type-stats">
+        <span>🖼️ {index + 1} / {words.length}</span>
+        <span>✅ {pressed - mistakes} / {letters} huruf</span>
+        <span>❌ salah {mistakes}</span>
+        <span>🎯 {accuracy}%</span>
+      </p>
     </div>
   );
 }

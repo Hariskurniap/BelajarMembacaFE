@@ -7,7 +7,10 @@ import { Failed, Loading } from "../ui.jsx";
 
 const RECENT = 10; // permainan terakhir yang dibandingkan dengan sebelumnya
 
-/** Ketepatan satu permainan, 0 sampai 1. Kelinci dan labirin: langkah tercepat dibagi langkah anak. Pola: soal yang benar. */
+/**
+ * Ketepatan satu permainan, 0 sampai 1. Kelinci dan labirin: langkah tercepat dibagi langkah anak. Pola: soal yang benar.
+ * Ketik: huruf dibagi semua tombol yang ditekan.
+ */
 const accuracy = (r) => (r.game === "pola" ? (r.steps - r.mistakes) / r.steps : Math.min(1, r.par / r.steps));
 const average = (list, f) => (list.length ? list.reduce((sum, x) => sum + f(x), 0) / list.length : null);
 const percent = (x) => `${Math.round(100 * x)}%`;
@@ -36,6 +39,7 @@ function reading(recent, older, game) {
   if (recent.length < 3) return "Mainkan beberapa level dulu. Perkembangannya akan terlihat setelah ada cukup permainan.";
   const acc = average(recent, accuracy);
   const think = average(recent, (r) => r.first_ms);
+  if (game === "ketik" || game === "hilang") return typingReading(recent, older, acc);
   if (!older.length)
     return acc >= 0.9
       ? "Anak sudah sering menemukan jalan atau jawaban terbaik. Lanjutkan ke level yang lebih sulit."
@@ -51,6 +55,24 @@ function reading(recent, older, game) {
   return `Dibanding ${older.length} permainan sebelumnya, ${parts.join(" ")}.`;
 }
 
+/** Kalimat untuk orang tua untuk Ketik nama gambar dan Huruf yang hilang: ketepatan huruf dan kecepatan mengetik. */
+function typingReading(recent, older, acc) {
+  const speed = average(recent, (r) => r.duration_ms / r.par);
+  if (!older.length)
+    return acc >= 0.9
+      ? "Anak sudah mengenal sebagian besar huruf dan bisa mengeja nama gambar. Lanjutkan ke kata yang lebih panjang."
+      : "Anak masih sering salah huruf. Ajak anak mengucapkan nama gambarnya pelan-pelan, lalu mengeja bunyinya satu per satu.";
+  const accBefore = average(older, accuracy);
+  const speedBefore = average(older, (r) => r.duration_ms / r.par);
+  const parts = [];
+  if (acc > accBefore + 0.05) parts.push("hurufnya makin tepat");
+  else if (acc < accBefore - 0.05) parts.push("salah hurufnya bertambah, wajar karena katanya makin panjang");
+  else parts.push("ketepatan hurufnya stabil");
+  if (speed < speedBefore * 0.85 && acc >= accBefore - 0.05) parts.push("dan mengetiknya makin cepat tanpa mengurangi ketepatan");
+  else if (speed > speedBefore * 1.15) parts.push("dan anak butuh waktu lebih lama untuk tiap huruf");
+  return `Dibanding ${older.length} permainan sebelumnya, ${parts.join(" ")}.`;
+}
+
 export default function GamesProgress() {
   const { childId } = useParams();
   const { child } = useOutletContext().data;
@@ -62,13 +84,14 @@ export default function GamesProgress() {
   const rows = (results.data ?? []).filter((r) => r.game === chosen && r.duration_ms !== null && r.par !== null);
   const recent = rows.slice(0, RECENT);
   const older = rows.slice(RECENT, 2 * RECENT);
-  const rabbit = chosen !== "pola"; // permainan peta: diukur per langkah
-  const unit = rabbit ? "langkah" : "soal";
+  const typing = chosen === "ketik" || chosen === "hilang"; // diukur per huruf
+  const rabbit = !typing && chosen !== "pola"; // permainan peta: diukur per langkah
+  const unit = typing ? "huruf" : rabbit ? "langkah" : "soal";
 
   return (
     <>
       <ProgressTabs childId={childId} />
-      <h1>Perkembangan logika {child.name}</h1>
+      <h1>Perkembangan permainan {child.name}</h1>
       {error && <Failed error={error} retry={() => (games.reload(), results.reload())} />}
       {!error && (!games.data || !results.data) && <Loading />}
       {game && results.data && (
@@ -89,7 +112,13 @@ export default function GamesProgress() {
                   before={average(older, accuracy)}
                   format={percent}
                   better="naik"
-                  about={rabbit ? "Langkah tercepat dibanding langkah anak. 100% berarti tidak ada langkah terbuang." : "Soal yang benar di percobaan pertama."}
+                  about={
+                    typing
+                      ? `Huruf yang tepat dibanding semua tombol yang ditekan${chosen === "hilang" ? " (hanya huruf yang hilang)" : ""}. 100% berarti tidak ada huruf yang salah.`
+                      : rabbit
+                        ? "Langkah tercepat dibanding langkah anak. 100% berarti tidak ada langkah terbuang."
+                        : "Soal yang benar di percobaan pertama."
+                  }
                 />
                 <Measure
                   label="Waktu berpikir"
@@ -97,7 +126,7 @@ export default function GamesProgress() {
                   before={average(older, (r) => r.first_ms)}
                   format={formatTime}
                   better="turun"
-                  about={`Sebelum ${rabbit ? "lompatan" : "jawaban"} pertama. Merencanakan dulu itu baik; makin cepat dengan ketepatan tetap tinggi berarti makin mahir.`}
+                  about={`Sebelum ${typing ? "huruf" : rabbit ? "lompatan" : "jawaban"} pertama. Merencanakan dulu itu baik; makin cepat dengan ketepatan tetap tinggi berarti makin mahir.`}
                 />
                 <Measure
                   label={`Waktu per ${unit}`}
@@ -105,8 +134,18 @@ export default function GamesProgress() {
                   before={average(older, (r) => r.duration_ms / r.steps)}
                   format={formatTime}
                   better="turun"
-                  about={`Kecepatan mengambil keputusan di setiap ${unit}.`}
+                  about={typing ? "Kecepatan mengetik: waktu satu level dibagi banyaknya huruf." : `Kecepatan mengambil keputusan di setiap ${unit}.`}
                 />
+                {typing && (
+                  <Measure
+                    label="Salah huruf"
+                    now={average(recent, (r) => r.mistakes)}
+                    before={average(older, (r) => r.mistakes)}
+                    format={(x) => `${x.toLocaleString("id-ID", { maximumFractionDigits: 1 })} kali`}
+                    better="turun"
+                    about="Rata-rata per level (4 gambar). Huruf yang sering salah bisa dilatih dengan mengeja bersama."
+                  />
+                )}
                 {rabbit && (
                   <Measure
                     label="Menabrak"
@@ -127,7 +166,7 @@ export default function GamesProgress() {
                   <thead>
                     <tr>
                       <th>Level</th>
-                      <th>{rabbit ? "Langkah / tercepat" : "Benar"}</th>
+                      <th>{typing ? "Huruf / salah" : rabbit ? "Langkah / tercepat" : "Benar"}</th>
                       <th>Ketepatan</th>
                       <th>Berpikir</th>
                       <th>Waktu</th>
@@ -139,7 +178,8 @@ export default function GamesProgress() {
                       <tr key={i}>
                         <td>Level {r.level}<small>{when(r.created_at)}</small></td>
                         <td>
-                          {rabbit ? `${r.steps} / ${r.par}` : `${r.steps - r.mistakes} / ${r.steps}`}
+                          {typing ? `${r.par} huruf${chosen === "hilang" ? " hilang" : ""}` : rabbit ? `${r.steps} / ${r.par}` : `${r.steps - r.mistakes} / ${r.steps}`}
+                          {typing && <small>{r.mistakes ? `salah ${r.mistakes}×` : "tanpa salah"}</small>}
                           {rabbit && r.mistakes > 0 && <small>menabrak {r.mistakes}×</small>}
                         </td>
                         <td>{percent(accuracy(r))}</td>

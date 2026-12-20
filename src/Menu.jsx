@@ -20,22 +20,31 @@ function Item({ to, icon, active, wide, children }) {
   );
 }
 
-/** Menu utama. `child` kosong bila orang tua belum menambahkan anak. */
-export default function Menu({ child }) {
+/**
+ * Menu utama. `child`: anak yang sedang dibuka (kosong di luar halaman anak bila anaknya lebih dari satu).
+ * `many`: ada lebih dari satu anak; tanpa anak yang dibuka, menu mengarah ke pilihan anak.
+ */
+export default function Menu({ child, many }) {
   const { pathname } = useLocation();
   const base = child && `/anak/${child.id}`;
+  const section = pathname.split("/")[3];
+  const learning = child ? pathname === base || ["membaca", "tahap", "aritmatika", "kelas"].includes(section) : pathname === "/pilih/belajar";
+  const where = (target, path) => (child ? `${base}${path}` : `/pilih/${target}`);
   return (
     <nav className="menu" aria-label="Menu utama">
       <Link to="/" className="brand"><img src="/ikon.svg" alt="" /> <span>Portal Belajar</span></Link>
       <ul>
         <Item to="/" icon="beranda" active={pathname === "/"}>Beranda</Item>
-        {child && (
+        {(child || many) && (
           <>
-            <li className="menu-child">{child.name}</li>
-            <Item to={base} icon="belajar" active={pathname === base || ["membaca", "tahap", "aritmatika", "kelas"].includes(pathname.split("/")[3])}>Belajar</Item>
-            <Item to={`${base}/permainan`} icon="permainan" active={pathname.startsWith(`${base}/permainan`)}>Permainan</Item>
-            <Item to={`${base}/perkembangan`} icon="perkembangan" active={pathname.startsWith(`${base}/perkembangan`)}>Perkembangan</Item>
-            <Item to={`${base}/data`} icon="data" active={pathname === `${base}/data`}>Data anak</Item>
+            <li className="menu-child">
+              {child ? child.name : "Pilih anak dulu"}
+              {child && many && <Link to={`/pilih/${section === "permainan" ? "permainan" : section === "perkembangan" ? "perkembangan" : "belajar"}`}>Ganti</Link>}
+            </li>
+            <Item to={where("belajar", "")} icon="belajar" active={learning}>Belajar</Item>
+            <Item to={where("permainan", "/permainan")} icon="permainan" active={child ? section === "permainan" : pathname === "/pilih/permainan"}>Permainan</Item>
+            <Item to={where("perkembangan", "/perkembangan")} icon="perkembangan" active={child ? section === "perkembangan" : pathname === "/pilih/perkembangan"}>Perkembangan</Item>
+            {child && <Item to={`${base}/data`} icon="data" active={pathname === `${base}/data`}>Data anak</Item>}
           </>
         )}
         <Item wide to="/kurikulum" icon="kurikulum" active={pathname === "/kurikulum"}>Kurikulum</Item>

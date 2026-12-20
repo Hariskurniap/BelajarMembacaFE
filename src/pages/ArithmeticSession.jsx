@@ -8,7 +8,7 @@ import {
   TenBlocks, toneOf, usesTens,
 } from "../arithmetic.jsx";
 import { Countdown, Timer, Tool, useFocusOnOpen, useLeaveGuard, useStopwatch } from "../sessionParts.jsx";
-import { BackLink, Blocks, Failed, Loading, useIndonesianVoice } from "../ui.jsx";
+import { BackLink, Blocks, ChildTag, Failed, Loading, useIndonesianVoice } from "../ui.jsx";
 
 const PRAISE_MS = 1000; // lama tulisan "Benar!" sebelum soal berikutnya
 const SLOW_MESSAGE_MS = 2200; // "Benar, tapi terlalu lama" perlu waktu lebih untuk dibaca
@@ -184,6 +184,7 @@ function Quiz({ kind, title, questions, slowMs, childId, topic, number, section,
         <p>
           <strong>{exam ? "Ujian" : "Latihan"} {title.split(": ")[0].toLowerCase()}</strong>
           <span>{index + 1} dari {queue.length}</span>
+          <ChildTag />
         </p>
         <button
           className="btn btn-quiet"

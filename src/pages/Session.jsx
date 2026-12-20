@@ -4,7 +4,7 @@ import { rpc, useRpc } from "../rpc.js";
 import { LiveMood, ResultMood } from "../Mood.jsx";
 import { RestPicker } from "../Rest.jsx";
 import { Countdown, shuffle, Timer, Tool, useFocusOnOpen, useLeaveGuard, useStopwatch } from "../sessionParts.jsx";
-import { BackLink, bare, Blocks, Face, Failed, formatSeconds, ItemChip, Loading, repeatsText, RESULTS, splitParts, useApp, useIndonesianVoice } from "../ui.jsx";
+import { BackLink, bare, Blocks, ChildTag, Face, Failed, formatSeconds, ItemChip, Loading, repeatsText, RESULTS, splitParts, useApp, useIndonesianVoice } from "../ui.jsx";
 
 /** Bacaan yang belum beres: tidak lancar, diulang, atau lama. Harus sama dengan _is_hard di BE/app/main.py. */
 const needsAgain = ({ result, repeats, duration_ms }, slowMs) =>
@@ -158,6 +158,7 @@ function WarmUp({ stage, childId, lessonId, home, onDone }) {
         <p>
           <strong>Pemanasan</strong>
           <span>{index + 1} dari {cards.length}</span>
+          <ChildTag />
         </p>
         <button className="btn btn-quiet" onClick={onDone}>Lewati</button>
       </header>
@@ -294,6 +295,7 @@ function Runner({ kind, title, stage, childId, lessonId, home, preExam, slowMs, 
         <p>
           <strong>{drill ? "Latihan suku kata" : title}</strong>
           <span>{index + 1} dari {items.length}</span>
+          <ChildTag />
         </p>
         <button
           className="btn btn-quiet"

@@ -14,7 +14,7 @@ const CONFIDENCE = {
   kuat: "Datanya banyak, gambarannya cukup kuat.",
 };
 const DOMAINS = {
-  linguistik: { title: "Linguistik", about: "Membaca dan Bahasa Indonesia kelas 1–3", icon: "📖" },
+  linguistik: { title: "Linguistik", about: "Membaca, Bahasa Indonesia kelas 1–3, dan permainan mengeja (Ketik nama gambar, Huruf yang hilang)", icon: "📖" },
   logika: { title: "Logika", about: "Aritmatika, Matematika kelas 1–3, dan permainan logika", icon: "🧮" },
   irisan: { title: "Irisan keduanya", about: "Memahami bacaan dan petunjuk, soal matematika dan soal cerita yang harus dibaca", icon: "🔗" },
   kebiasaan: { title: "Kebiasaan belajar", about: "Dari semua kegiatan: membaca, aritmatika, kelas 1–3, dan permainan", icon: "🌱" },
@@ -24,6 +24,7 @@ const WEAK_TIPS = {
   ketepatan_membaca: "Ketepatan membaca: latih suku kata yang sering diulang. Daftarnya ada di rapor membaca.",
   kelancaran_membaca: "Kelancaran membaca: baca ulang bacaan yang sama 2–3 kali sampai tanpa jeda, sebelum pindah ke yang baru.",
   bahasa: "Bahasa: bacakan cerita pendek, lalu tanya siapa, apa, di mana, dan mengapa.",
+  mengeja: "Mengeja: ucapkan nama benda pelan-pelan bersama (k-u-e), lalu minta anak menunjuk atau mengetik hurufnya satu per satu.",
   ketepatan_berhitung: "Ketepatan berhitung: pakai benda nyata seperti kancing atau batu, lalu sebutkan hasilnya bersama.",
   kecepatan_berhitung: "Kecepatan berhitung: latihan singkat 5 menit sehari pada soal yang sama sampai hafal. Jangan memburu-buru anak.",
   matematika: "Matematika: ulang unit yang masih lemah di Kelas 1–3 sebelum maju.",

@@ -22,6 +22,8 @@ import Portal from "./pages/Portal.jsx";
 import PlayTogether from "./pages/PlayTogether.jsx";
 import SnakesLadders from "./pages/SnakesLadders.jsx";
 import Chess from "./pages/Chess.jsx";
+import Ludo from "./pages/Ludo.jsx";
+import ParentRole from "./pages/ParentRole.jsx";
 import Potential from "./pages/Potential.jsx";
 import Grade, { SchoolSubject } from "./pages/School.jsx";
 import SchoolProgress from "./pages/SchoolProgress.jsx";
@@ -219,6 +221,7 @@ export const router = createHiddenAddressRouter([
                   { path: "perkembangan/permainan", element: <GamesProgress /> },
                   { path: "perkembangan/bahasa", element: <Language /> },
                   { path: "perkembangan/potensi", element: <Potential /> },
+                  { path: "perkembangan/orang-tua", element: <ParentRole /> },
                   { path: "perkembangan/kalender", element: <Calendar /> },
                   { path: "data", element: <ChildData key="data" /> },
                 ],
@@ -235,6 +238,7 @@ export const router = createHiddenAddressRouter([
           { path: "/anak/:childId/main-bersama", element: <PlayTogether /> },
           { path: "/anak/:childId/ular-tangga", element: <SnakesLadders /> },
           { path: "/anak/:childId/catur", element: <Chess /> },
+          { path: "/anak/:childId/ludo", element: <Ludo /> },
         ],
       },
       { path: "*", element: <NotFound /> },

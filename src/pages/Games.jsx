@@ -3,13 +3,14 @@ import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { rpc, useRpc } from "../rpc.js";
 import ChoiceCards from "../ChoiceCards.jsx";
 import { ARROWS, DIR_NAMES, formatTime, hop, KEYS, letterOf, parse, typeKey } from "../games.js";
-import { cheer, tetot, ting } from "../sounds.js";
+import { cheer, pop, tetot, ting } from "../sounds.js";
 import { RACE } from "../race.js";
 import { SNAKES_GAME } from "../snakes.js";
 import { CHESS_GAME } from "../chess.js";
+import { LUDO_GAME } from "../ludo.js";
 import { BackLink, ChildTag, Failed, Loading } from "../ui.jsx";
 
-const TONES = { pola: "tone-5", labirin: "tone-3", kelinci: "tone-7", ketik: "tone-4", hilang: "tone-8" };
+const TONES = { pola: "tone-5", labirin: "tone-3", kelinci: "tone-7", ketik: "tone-4", hilang: "tone-8", cocok: "tone-6", fokus: "tone-3" };
 /** Permainan peta: aturannya sama, gambarnya berbeda. */
 const THEMES = {
   kelinci: { actor: "🐰", actorName: "Kelinci", target: "🥕", targetName: "wortel", wall: "🪨", done: "Hebat! Semua wortel termakan." },
@@ -106,6 +107,18 @@ export default function Games() {
               <>
                 <p>{CHESS_GAME.about}</p>
                 <small>🤖 Lawan bot atau 👨‍👩‍👧 orang tua</small>
+              </>
+            ),
+          },
+          {
+            to: `/anak/${childId}/ludo`,
+            title: LUDO_GAME.title,
+            example: LUDO_GAME.example,
+            tone: "tone-4",
+            about: (
+              <>
+                <p>{LUDO_GAME.about}</p>
+                <small>👨‍👩‍👧 2–3 pemain di satu layar</small>
               </>
             ),
           },
@@ -219,11 +232,11 @@ export function GamePlay() {
   if (!level || number > Math.max(game.unlocked, opened)) return <Navigate to={`/anak/${childId}/permainan/${id}`} replace />;
   const chapter = game.chapters.find((c) => c.levels.includes(level));
   const showHelp = help ?? (number === 1 && doneCount(game) === 0);
-  const Play = THEMES[game.id] ? GridPlay : TYPING.includes(game.id) ? TypePlay : PatternPlay;
+  const Play = THEMES[game.id] ? GridPlay : TYPING.includes(game.id) ? TypePlay : game.id === "cocok" ? MatchPlay : game.id === "fokus" ? FocusPlay : PatternPlay;
   const props = { childId, game, level, onSaved: reload, home: `/anak/${childId}/permainan/${game.id}`, paused: showHelp };
 
   return (
-    <main className={`session game ${TONES[game.id]}`}>
+    <main className={`session game ${TONES[game.id]} play-${game.id}`}>
       <header>
         <BackLink to={props.home}>Kembali</BackLink>
         <p>
@@ -731,6 +744,323 @@ function TypePlay({ childId, game, level, onSaved, home, paused }) {
         <span>✅ {pressed - mistakes} / {letters} huruf</span>
         <span>❌ salah {mistakes}</span>
         <span>🎯 {accuracy}%</span>
+      </p>
+    </div>
+  );
+}
+
+// ---------- Cocokkan gambar ----------
+
+/** Susunan kartu [kolom, baris] untuk layar tegak dan layar lebar, menurut banyaknya kartu. */
+const MATCH_LAYOUTS = { 6: [2, 3, 3, 2], 8: [2, 4, 4, 2], 12: [3, 4, 4, 3], 16: [4, 4, 4, 4], 20: [4, 5, 5, 4], 24: [4, 6, 6, 4] };
+const isWord = (text) => /^[a-z]+$/i.test(text);
+
+/**
+ * Buka dua kartu; sama berarti cocok. Aturannya sama dengan match_play() di BE/app/games.py:
+ * "lupa" dihitung bila pasangan kartu pertama sudah pernah terlihat di giliran sebelumnya, tetapi kartu lain yang dibuka.
+ */
+function MatchPlay({ childId, game, level, onSaved, home, paused }) {
+  const cards = level.cards; // [kunci pasangan, yang tampil]
+  const clock = useClock(paused);
+  const [flips, setFlips] = useState([]); // semua kartu yang dibuka, berurutan
+  const [open, setOpen] = useState([]); // kartu yang sedang terbuka di giliran ini
+  const [matched, setMatched] = useState(() => new Set());
+  const [seen, setSeen] = useState(() => new Set());
+  const [lapses, setLapses] = useState(0);
+  const [note, setNote] = useState("");
+  const [final, setFinal] = useState(null);
+  const { saved, error, save, reset } = useSave(childId, game, level, onSaved);
+  const busy = open.length === 2;
+  const turns = Math.floor(flips.length / 2);
+  const done = matched.size === cards.length;
+  const [tallCols, tallRows, wideCols, wideRows] = MATCH_LAYOUTS[cards.length] ?? [4, Math.ceil(cards.length / 4), 4, Math.ceil(cards.length / 4)];
+
+  const flip = (i) => {
+    if (paused || busy || done || matched.has(i) || open.includes(i)) return;
+    clock.mark();
+    const nextFlips = [...flips, i];
+    setFlips(nextFlips);
+    const [key, shown] = cards[i];
+    if (isWord(shown) && canSpeak) speak(shown);
+    if (!open.length) {
+      pop();
+      return setOpen([i]);
+    }
+    const first = open[0];
+    const partner = cards.findIndex((c, j) => c[0] === cards[first][0] && j !== first);
+    const forgot = seen.has(partner) && i !== partner;
+    if (forgot) setLapses((n) => n + 1);
+    setSeen(new Set([...seen, first, i]));
+    setOpen([first, i]);
+    if (key === cards[first][0]) {
+      const nextMatched = new Set([...matched, first, i]);
+      setTimeout(() => {
+        setMatched(nextMatched);
+        setOpen([]);
+        if (nextMatched.size === cards.length) {
+          cheer();
+          const times = clock.times();
+          setFinal(times);
+          save({ answers: nextFlips.map(String), ...times });
+        } else ting();
+      }, 450);
+      setNote("Cocok! 🎉");
+    } else {
+      setNote(forgot ? "Ups, pasangannya sudah pernah terlihat. Ingat-ingat letaknya ya!" : "Belum cocok. Ingat letak kedua gambar itu.");
+      if (forgot) tetot();
+      setTimeout(() => setOpen([]), 1000);
+    }
+  };
+
+  const restart = () => {
+    reset();
+    clock.reset();
+    setFlips([]);
+    setOpen([]);
+    setMatched(new Set());
+    setSeen(new Set());
+    setLapses(0);
+    setNote("");
+    setFinal(null);
+  };
+
+  if (done && saved)
+    return (
+      <div className="game-main game-center">
+        <p className="game-message" role="status">Hebat! Semua pasangan ketemu.</p>
+        <Win
+          saved={saved}
+          home={home}
+          again={restart}
+          note={
+            <>
+              {saved.mistakes ? `Lupa letak kartu ${saved.mistakes} kali.` : "Tidak pernah lupa letak kartu!"}
+              <br />
+              <small>{saved.steps} kali membuka dua kartu untuk {saved.par} pasangan · waktu {formatTime(final.duration_ms)}</small>
+            </>
+          }
+        />
+      </div>
+    );
+
+  return (
+    <div className="game-main match-main">
+      <p className="game-message" role="status">
+        {done ? (error ? error.message : "Menyimpan…") : note || "Ketuk dua kartu. Temukan pasangannya!"}
+      </p>
+      <div className="board-wrap">
+        <div
+          className="match-grid"
+          style={{ "--tall-cols": tallCols, "--tall-rows": tallRows, "--wide-cols": wideCols, "--wide-rows": wideRows }}
+          role="grid"
+          aria-label="Kartu"
+        >
+          {cards.map(([, shown], i) => {
+            const up = matched.has(i) || open.includes(i);
+            return (
+              <button
+                key={i}
+                className={`match-card ${up ? "match-up" : ""} ${matched.has(i) ? "match-done" : ""}`}
+                onClick={() => flip(i)}
+                aria-label={up ? shown : `Kartu ${i + 1}, tertutup`}
+                disabled={matched.has(i)}
+              >
+                <span className="match-back" aria-hidden="true">🧠</span>
+                <span className={`match-face ${isWord(shown) ? "match-word" : ""}`} aria-hidden="true">{shown}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <p className="game-goal type-stats">
+        <span>🃏 {matched.size / 2} / {cards.length / 2} pasangan</span>
+        <span>👆 {turns} langkah</span>
+        <span>🧠 lupa {lapses}</span>
+      </p>
+    </div>
+  );
+}
+
+// ---------- Tangkap fokus ----------
+
+const FOCUS_GAP_MS = 450; // sama dengan FOCUS_GAP_MS di BE/app/games.py
+/** Apakah hewan ini harus diketuk, menurut aturan level. */
+const shouldTap = (level, shown) => (level.rule === "hanya" ? shown === level.target : shown !== level.target);
+
+/**
+ * Hewan muncul satu per satu di kebun 3 × 3. Ketukan dicatat sebagai milidetik sejak hewan muncul;
+ * server menghitung ulang yang tertangkap, terlewat, dan salah ketuk (focus_play di BE/app/games.py).
+ */
+function FocusPlay({ childId, game, level, onSaved, home, paused }) {
+  const items = level.focus;
+  const [phase, setPhase] = useState("ready"); // ready | count | run | done
+  const [count, setCount] = useState(3);
+  const [index, setIndex] = useState(-1); // hewan yang sedang tampil, -1 = tidak ada
+  const [marks, setMarks] = useState([]); // hasil tiap hewan: hit | miss | false | ok
+  const [flash, setFlash] = useState(null); // { hole, kind }
+  const [stopped, setStopped] = useState(false);
+  const { saved, error, save, reset } = useSave(childId, game, level, onSaved);
+  const answers = useRef([]);
+  const shownAt = useRef(0);
+  const startedAt = useRef(0);
+  const firstTap = useRef(null);
+  const timers = useRef([]);
+  const state = useRef();
+  state.current = { phase, index };
+  const clear = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  };
+  const later = (ms, fn) => timers.current.push(setTimeout(fn, ms));
+  useEffect(() => clear, []);
+
+  const begin = () => {
+    clear();
+    reset();
+    answers.current = Array(items.length).fill("");
+    firstTap.current = null;
+    setMarks([]);
+    setStopped(false);
+    setPhase("count");
+    setCount(3);
+    [2, 1].forEach((n, i) => later((i + 1) * 700, () => setCount(n)));
+    later(2100, () => {
+      setPhase("run");
+      startedAt.current = performance.now();
+      show(0);
+    });
+  };
+
+  const show = (i) => {
+    if (i >= items.length) return finish();
+    setIndex(i);
+    shownAt.current = performance.now();
+    later(items[i].ms, () => hide(i));
+  };
+
+  const hide = (i) => {
+    const caught = answers.current[i] !== "";
+    const tap = shouldTap(level, items[i].shown);
+    setMarks((m) => [...m, caught ? (tap ? "hit" : "false") : tap ? "miss" : "ok"]);
+    setIndex(-1);
+    later(FOCUS_GAP_MS, () => show(i + 1));
+  };
+
+  const finish = () => {
+    setPhase("done");
+    const duration = Math.round(performance.now() - startedAt.current);
+    save({ answers: answers.current, duration_ms: duration, first_ms: firstTap.current ?? duration });
+    cheer();
+  };
+
+  const tap = () => {
+    const { phase: now, index: i } = state.current;
+    if (now !== "run" || i < 0 || answers.current[i] !== "") return;
+    const ms = Math.round(performance.now() - shownAt.current);
+    answers.current[i] = String(Math.min(ms, items[i].ms));
+    if (firstTap.current === null) firstTap.current = Math.round(performance.now() - startedAt.current);
+    const right = shouldTap(level, items[i].shown);
+    setFlash({ hole: items[i].hole, kind: right ? "hit" : "false", n: i });
+    if (right) ting();
+    else tetot();
+  };
+
+  // Panduan dibuka atau layar disembunyikan di tengah permainan: hentikan, supaya waktunya tetap adil.
+  useEffect(() => {
+    const stop = () => {
+      if (state.current.phase !== "run" && state.current.phase !== "count") return;
+      clear();
+      setIndex(-1);
+      setPhase("ready");
+      setStopped(true);
+    };
+    if (paused) stop();
+    const onVisibility = () => document.hidden && stop();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [paused]);
+
+  // Spasi juga mengetuk hewan yang sedang tampil.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== " " || e.repeat) return;
+      if (state.current.phase === "run") {
+        e.preventDefault();
+        tap();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const hits = marks.filter((m) => m === "hit").length;
+  const misses = marks.filter((m) => m === "miss").length;
+  const wrong = marks.filter((m) => m === "false").length;
+  const rule = level.rule === "hanya" ? <>Ketuk hanya <b className="focus-target">{level.target}</b></> : <>Ketuk semua, <u>kecuali</u> <b className="focus-target">{level.target}</b></>;
+
+  if (phase === "done" && saved) {
+    const d = saved.detail ?? {};
+    return (
+      <div className="game-main game-center">
+        <p className="game-message" role="status">{d.misses || d.false_taps ? "Selesai! Ayo coba lebih fokus lagi." : "Luar biasa, fokus sekali!"}</p>
+        <Win
+          saved={saved}
+          home={home}
+          again={begin}
+          note={
+            <>
+              Tertangkap {d.hits} dari {saved.par} · terlewat {d.misses} · salah ketuk {d.false_taps}
+              <br />
+              <small>{d.rt_ms ? `Rata-rata reaksi ${formatTime(d.rt_ms)}, naik-turun ±${formatTime(d.rt_sd_ms)}` : "Belum ada yang tertangkap."}</small>
+            </>
+          }
+        />
+      </div>
+    );
+  }
+
+  const item = index >= 0 ? items[index] : null;
+  let message = <>{rule}</>;
+  if (phase === "done") message = error ? error.message : "Menyimpan…";
+
+  return (
+    <div className="game-main focus-main">
+      <p className="game-message focus-rule" role="status">{message}</p>
+      <div className="board-wrap">
+        <div className={`focus-garden ${phase !== "run" ? "focus-idle" : ""}`} role="grid" aria-label="Kebun">
+          {Array.from({ length: 9 }, (_, hole) => {
+            const here = item && item.hole === hole;
+            const fx = flash && flash.hole === hole && flash.n === index ? flash.kind : "";
+            return (
+              <button
+                key={hole}
+                className={`focus-hole ${here ? "focus-up" : ""} ${fx ? `focus-${fx}` : ""}`}
+                onClick={tap}
+                disabled={phase !== "run"}
+                aria-label={here ? `${item.shown} muncul` : "Lubang kosong"}
+              >
+                <span className="focus-dirt" aria-hidden="true" />
+                {here && <span key={index} className="focus-pop" aria-hidden="true">{item.shown}</span>}
+                {fx === "hit" && <span className="focus-spark" aria-hidden="true">✨</span>}
+              </button>
+            );
+          })}
+          {phase === "count" && <span className="focus-count" aria-live="assertive">{count}</span>}
+          {phase === "ready" && (
+            <div className="focus-start">
+              <p>{stopped ? "Permainan dihentikan. Mulai lagi dari awal ya." : <>Siap? {rule}</>}</p>
+              <button className="btn btn-main" onClick={begin} autoFocus>Mulai ▶</button>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="focus-track" aria-hidden="true">
+        {items.map((_, i) => <span key={i} className={marks[i] ? `focus-mark-${marks[i]}` : i === index ? "focus-mark-now" : ""} />)}
+      </div>
+      <p className="game-goal type-stats">
+        <span>✅ tertangkap {hits}</span>
+        <span>💨 terlewat {misses}</span>
+        <span>❌ salah ketuk {wrong}</span>
       </p>
     </div>
   );

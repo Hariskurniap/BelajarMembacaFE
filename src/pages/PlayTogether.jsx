@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import PuzzleView, { usePuzzleKeys } from "../PuzzleView.jsx";
+import { addPuzzle, puzzlesOf, saveFamilyGame } from "../family.js";
 import { useStored } from "../stored.js";
 import { useParams } from "react-router-dom";
 import { useRpc } from "../rpc.js";
@@ -11,16 +12,17 @@ import { HowToDialog } from "./Games.jsx";
 const PLAYERS = ["anak", "ortu"];
 const SQUARE_ICONS = { bintang: "⭐", kado: "🎁" };
 const START = { anak: 0, ortu: 0 };
-const DEFAULTS = { anak: { face: "🐰", level: "mudah" }, ortu: { face: "🐻", level: "sulit" } };
+const DEFAULTS = { anak: { face: "🐰", level: "mudah" }, ortu: { face: "🐻", level: "sulit", who: "ayah" } };
+const PARENT_NAMES = { ayah: "Ayah", ibu: "Ibu" };
 
 /** Layar penuh Balap Logika: anak dan orang tua bergantian menjawab teka-teki untuk maju. */
 export default function PlayTogether() {
   const { childId } = useParams();
   const { data: children } = useRpc("listChildren", {});
   const childName = children?.find((c) => String(c.id) === childId)?.name ?? "Anak";
-  const names = { anak: childName, ortu: "Orang tua" };
-
   const [setup, setSetup] = useStored(`balap-logika:atur:${childId}`, DEFAULTS);
+  const parent = setup.ortu.who === "ibu" ? "ibu" : "ayah"; // siapa yang main, untuk catatan peran orang tua
+  const names = { anak: childName, ortu: PARENT_NAMES[parent] };
   const [score, setScore] = useStored(`balap-logika:skor:${childId}`, { anak: 0, ortu: 0 });
   const [seen, setSeen] = useStored("balap-logika:panduan", false);
   const [help, setHelp] = useState(!seen);
@@ -32,6 +34,8 @@ export default function PlayTogether() {
   const [result, setResult] = useState(null); // { right, moved, final, effect, again } setelah menjawab
   const [ready, setReady] = useState(false); // animasi selesai, tombol lanjut muncul
   const [winner, setWinner] = useState(null);
+  const tally = useRef({}); // teka-teki yang dijawab anak di permainan ini, untuk perkembangan
+  const startedAt = useRef(0);
   const timers = useRef([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (ms, fn) => timers.current.push(setTimeout(fn, ms));
@@ -47,6 +51,8 @@ export default function PlayTogether() {
     setResult(null);
     setReady(false);
     setWinner(null);
+    tally.current = {};
+    startedAt.current = Date.now();
     newQuiz("anak", quiz);
     setPlaying(true);
   };
@@ -57,6 +63,7 @@ export default function PlayTogether() {
     const step = advance(pos, turn, right);
     setPicked(option);
     setResult({ right, ...step });
+    if (turn === "anak") addPuzzle(tally.current, quiz.type, right);
     if (!right) {
       tetot();
       return setReady(true);
@@ -69,6 +76,15 @@ export default function PlayTogether() {
         cheer();
         setWinner(turn);
         setScore({ ...score, [turn]: score[turn] + 1 });
+        saveFamilyGame(childId, "balap", {
+          opponent: parent,
+          level: setup.anak.level,
+          result: turn === "anak" ? "menang" : "kalah",
+          rank: turn === "anak" ? 1 : 2,
+          players: 2,
+          puzzles: puzzlesOf(tally.current),
+          duration_ms: Date.now() - startedAt.current,
+        });
       } else {
         if (step.effect) ting();
         setReady(true);
@@ -116,7 +132,7 @@ export default function PlayTogether() {
           {winner ? (
             <section className="race-card race-finish" role="status">
               <p className="race-trophy" aria-hidden="true">🏆{faces[winner]}</p>
-              <h2>{winner === "anak" ? `Hore, ${childName} menang!` : "Orang tua menang!"}</h2>
+              <h2>{winner === "anak" ? `Hore, ${childName} menang!` : `${names.ortu} menang!`}</h2>
               <p>{winner === "anak" ? "Pintar sekali! Teka-tekinya terjawab dengan hebat. 🎉" : "Hampir saja! Ayo balapan lagi, pasti bisa! 💪"}</p>
               <p className="race-score">
                 {faces.anak} {names.anak} <b>{score.anak}</b> – <b>{score.ortu}</b> {names.ortu} {faces.ortu}
@@ -160,6 +176,15 @@ function Setup({ setup, setSetup, names, score, onStart }) {
             <h2>
               <span className="race-big-face" aria-hidden="true">{setup[who].face}</span> {names[who]}
             </h2>
+            {who === "ortu" && (
+              <div className="kinds race-who" role="group" aria-label="Siapa yang main">
+                {Object.entries(PARENT_NAMES).map(([key, label]) => (
+                  <button key={key} aria-pressed={(setup.ortu.who ?? "ayah") === key} onClick={() => change("ortu", "who", key)}>
+                    {key === "ayah" ? "👨" : "👩"} {label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="race-faces" role="group" aria-label={`Pembalap ${names[who]}`}>
               {(who === "anak" ? KID_FACES : PARENT_FACES).map((f) => (
                 <button key={f} aria-pressed={setup[who].face === f} onClick={() => change(who, "face", f)}>{f}</button>

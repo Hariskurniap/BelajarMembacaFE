@@ -10,6 +10,7 @@ export default function ProgressTabs({ childId }) {
       <NavLink to={`/anak/${childId}/perkembangan/permainan`}>Permainan</NavLink>
       <NavLink to={`/anak/${childId}/perkembangan/bahasa`}>Bahasa sesuai umur</NavLink>
       <NavLink to={`/anak/${childId}/perkembangan/potensi`}>Potensi</NavLink>
+      <NavLink to={`/anak/${childId}/perkembangan/orang-tua`}>Peran orang tua</NavLink>
     </nav>
   );
 }

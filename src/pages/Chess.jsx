@@ -6,6 +6,7 @@ import {
   positionKey, squareName,
 } from "../chess.js";
 import { cheer, tetot, ting } from "../sounds.js";
+import { PIECE_VALUES, saveFamilyGame } from "../family.js";
 import { useStored } from "../stored.js";
 import { BackLink, ChildTag } from "../ui.jsx";
 import { HowToDialog } from "./Games.jsx";
@@ -52,7 +53,7 @@ function Tray({ board, color }) {
   );
 }
 
-/** Layar penuh Catur Pintar: anak (putih) melawan bot atau orang tua (hitam). */
+/** Layar penuh Catur Pintar: anak melawan bot, Ayah, atau Ibu, dengan warna yang dipilih atau diundi. */
 export default function Chess() {
   const { childId } = useParams();
   const { data: children } = useRpc("listChildren", {});
@@ -73,6 +74,8 @@ export default function Chess() {
   const [times, setTimes] = useState([]); // lama tiap langkah (ms), sejajar dengan lastMoves
   const [kid, setKid] = useState("w"); // warna anak di permainan ini
   const [running, setRunning] = useState(0); // lama giliran yang sedang berjalan (ms)
+  const helped = useRef({ hints: 0, undos: 0 }); // untuk perkembangan: berapa kali minta saran dan membatalkan
+  const startedAt = useRef(0);
   const runningRef = useRef(0); // nilai terbaru `running`, juga untuk langkah bot yang terjadwal
 
   const game = history.at(-1);
@@ -81,7 +84,8 @@ export default function Chess() {
   const result = useMemo(() => outcome(game, keys), [game, keys]);
   const vsBot = setup.mode === "bot";
   const rival = kid === "w" ? "b" : "w"; // warna bot atau orang tua
-  const names = { [kid]: childName, [rival]: vsBot ? "Bot 🤖" : "Orang tua" };
+  const parent = setup.parent === "ibu" ? "ibu" : "ayah"; // siapa yang main, untuk catatan peran orang tua
+  const names = { [kid]: childName, [rival]: vsBot ? "Bot 🤖" : parent === "ibu" ? "Ibu" : "Ayah" };
   const humanTurn = !result.over && !(vsBot && game.turn === rival);
   const flipped = kid === "b"; // bidak anak selalu di bawah
   const order = flipped ? [...game.board.keys()].reverse() : [...game.board.keys()];
@@ -119,6 +123,8 @@ export default function Chess() {
     setHideEnd(false);
     setTimes([]);
     runningRef.current = 0;
+    helped.current = { hints: 0, undos: 0 };
+    startedAt.current = Date.now();
     setRunning(0);
     setPlaying(true);
   };
@@ -129,7 +135,8 @@ export default function Chess() {
     setHistory((h) => [...h, next]);
     setLastMoves((l) => [...l, m]);
     const took = runningRef.current;
-    setTimes((t) => [...t, took]);
+    const allTimes = [...times, took];
+    setTimes(allTimes);
     runningRef.current = 0;
     setRunning(0);
     setSelected(null);
@@ -141,6 +148,22 @@ export default function Chess() {
       setScore({
         ...score,
         ...(end.winner === kid ? { menang: score.menang + 1 } : end.winner === rival ? { kalah: score.kalah + 1 } : { seri: score.seri + 1 }),
+      });
+      const worth = (color) => captured(next.board, color).reduce((sum, p) => sum + PIECE_VALUES[kindOf(p)], 0);
+      const mine = allTimes.filter((_, i) => (i % 2 === 0) === (kid === "w"));
+      saveFamilyGame(childId, "catur", {
+        opponent: vsBot ? "bot" : parent,
+        level: vsBot ? setup.level : "-",
+        result: end.winner === kid ? "menang" : end.winner === rival ? "kalah" : "seri",
+        rank: end.winner === rival ? 2 : 1,
+        players: 2,
+        moves: mine.length,
+        captured: Math.min(39, worth(rival)),
+        lost: Math.min(39, worth(kid)),
+        hints: helped.current.hints,
+        undos: helped.current.undos,
+        duration_ms: Date.now() - startedAt.current,
+        think_ms: mine.reduce((a, b) => a + b, 0),
       });
     } else ting();
     if (m.promo) setNote(`👑 Pion ${COLOR_NAMES[colorOf(m.piece)]} sampai ujung dan menjadi Menteri!`);
@@ -184,6 +207,7 @@ export default function Chess() {
   const suggest = () => {
     const m = bestMove(game, 2, 0);
     if (!m) return;
+    helped.current.hints++;
     setHint(m);
     setSelected(m.from);
     setNote(`💡 Coba ${NAMES[kindOf(m.piece)]} dari ${squareName(m.from)} ke ${squareName(m.to)}${m.captured ? `, memakan ${NAMES[kindOf(m.captured)]}` : ""}.`);
@@ -192,6 +216,7 @@ export default function Chess() {
   const undo = () => {
     // Melawan bot: kembali ke giliran anak (mundur dua langkah bila bot sudah menjawab).
     const back = vsBot ? (game.turn === kid ? 2 : 1) : 1;
+    helped.current.undos++;
     const keep = Math.max(1, history.length - back);
     setHistory(history.slice(0, keep));
     setLastMoves(lastMoves.slice(0, keep - 1));
@@ -226,7 +251,7 @@ export default function Chess() {
         <BackLink to={`/anak/${childId}/permainan`}>Kembali</BackLink>
         <p>
           <strong>{CHESS_GAME.title}</strong>
-          <span>{playing ? `${vsBot ? `Lawan bot · ${LEVELS[setup.level].label}` : "Lawan orang tua"} · ${childName} ${COLOR_NAMES[kid]}` : "Pilih lawan"}</span>
+          <span>{playing ? `${vsBot ? `Lawan bot · ${LEVELS[setup.level].label}` : `Lawan ${names[rival]}`} · ${childName} ${COLOR_NAMES[kid]}` : "Pilih lawan"}</span>
           <ChildTag />
         </p>
         <button className="btn help-btn" onClick={() => setHelp(true)} aria-label="Cara bermain">?</button>
@@ -376,6 +401,15 @@ function Setup({ setup, setSetup, childName, score, onStart }) {
         ))}
       </div>
       <div className="race-go">
+        {setup.mode === "ortu" && (
+          <div className="kinds race-levels chess-who" role="group" aria-label="Siapa yang main">
+            {[["ayah", "👨", "Ayah"], ["ibu", "👩", "Ibu"]].map(([key, icon, label]) => (
+              <button key={key} aria-pressed={(setup.parent ?? "ayah") === key} onClick={() => setSetup({ ...setup, parent: key })}>
+                {icon} {label} <small>yang main</small>
+              </button>
+            ))}
+          </div>
+        )}
         {setup.mode === "bot" && (
           <div className="kinds race-levels chess-levels" role="group" aria-label="Tingkat bot">
             {Object.entries(LEVELS).map(([key, l]) => (

@@ -15,8 +15,13 @@ const CONFIDENCE = {
 };
 const DOMAINS = {
   linguistik: { title: "Linguistik", about: "Membaca, Bahasa Indonesia kelas 1–3, dan permainan mengeja (Ketik nama gambar, Huruf yang hilang)", icon: "📖" },
-  logika: { title: "Logika", about: "Aritmatika, Matematika kelas 1–3, dan permainan logika", icon: "🧮" },
+  logika: {
+    title: "Logika",
+    about: "Aritmatika, Matematika kelas 1–3, permainan logika, teka-teki di Balap Logika dan Ular Tangga, memilih langkah di Ludo, dan strategi Catur",
+    icon: "🧮",
+  },
   irisan: { title: "Irisan keduanya", about: "Memahami bacaan dan petunjuk, soal matematika dan soal cerita yang harus dibaca", icon: "🔗" },
+  fokus: { title: "Fokus dan daya ingat", about: "Tangkap fokus (perhatian, menahan diri, kestabilan reaksi) dan Cocokkan gambar (daya ingat)", icon: "🎯" },
   kebiasaan: { title: "Kebiasaan belajar", about: "Dari semua kegiatan: membaca, aritmatika, kelas 1–3, dan permainan", icon: "🌱" },
 };
 
@@ -31,6 +36,13 @@ const WEAK_TIPS = {
   memahami_bacaan: "Memahami bacaan: setelah membaca, minta anak menceritakan ulang urutan kejadiannya dengan kata-katanya sendiri.",
   mengenali_pola: "Mengenali pola: ajak anak menyebutkan polanya keras-keras (merah, biru, merah, …) sebelum memilih jawaban.",
   merencanakan_langkah: "Merencanakan langkah: sebelum menekan panah, minta anak menunjuk jalannya dengan jari dari awal sampai tujuan.",
+  teka_teki: "Teka-teki logika: main Balap Logika atau Ular Tangga bersama, lalu minta anak menjelaskan kenapa jawabannya benar. Jenis teka-teki yang masih lemah terlihat di Perkembangan › Permainan.",
+  strategi_catur: "Strategi catur: sebelum melangkah, ajak anak bertanya \"bidak mana yang diserang lawan?\" dan \"apakah kotak tujuanku aman?\". Mulai dari bot Mudah dan pakai tombol Saran langkah bila buntu.",
+  pilihan_ludo: "Memilih langkah di Ludo: sebelum menjalankan bidak, tanyakan \"bidak mana yang bisa memakan, yang sedang dikejar, atau yang bisa ke bintang aman?\".",
+  perhatian: "Perhatian: main Tangkap fokus sebentar setiap hari di tempat yang tenang, tanpa TV atau suara lain. Mulai dari level awal yang lambat.",
+  menahan_diri: "Menahan diri: mainkan \"lampu merah, lampu hijau\" atau \"Simon berkata\". Di Tangkap fokus, ajak anak berkata \"lihat dulu\" sebelum mengetuk.",
+  kestabilan: "Kestabilan fokus: buat sesi pendek (5–10 menit) dan beri istirahat. Fokus yang naik-turun sering tanda anak lelah atau mengantuk.",
+  daya_ingat: "Daya ingat: main Cocokkan gambar dan ajak anak menyebut nama gambarnya keras-keras setiap kali kartu dibuka. Main tebak \"benda apa yang hilang?\" di meja juga membantu.",
   soal_cerita: "Soal cerita berhitung: bacakan ceritanya, lalu minta anak menggambar bendanya sebelum menghitung.",
   keteraturan: "Keteraturan: lebih baik 10 menit setiap hari daripada satu jam seminggu sekali. Pilih jam yang sama tiap hari.",
   ketekunan: "Ketekunan: saat anak gagal, ajak mencoba sekali lagi hari itu juga, lalu puji usahanya, bukan hasilnya.",
@@ -75,8 +87,8 @@ function direction(report, name) {
       `Kemampuan linguistik dan logika ${name} seimbang. Pilih kegiatan yang memadukan keduanya: membaca resep lalu memasak bersama, ` +
         "permainan papan dengan kartu bertulisan, atau bercerita sambil menghitung benda di dalam cerita.",
     );
-  const weak = ["linguistik", "logika", "irisan", "kebiasaan"]
-    .flatMap((d) => report[d].dimensions)
+  const weak = ["linguistik", "logika", "irisan", "fokus", "kebiasaan"]
+    .flatMap((d) => report[d]?.dimensions ?? [])
     .filter((d) => d.score != null && d.score < 70)
     .sort((a, b) => a.score - b.score);
   for (const d of weak.slice(0, 3)) tips.push(WEAK_TIPS[d.key]);
@@ -193,7 +205,7 @@ export default function Potential() {
               <p>
                 Nilai 0–100 dari jawaban dan bacaan terakhir. 85 ke atas menonjol, 70–84 baik, 50–69 berkembang,
                 di bawah 50 perlu bimbingan. Irisan adalah kemampuan yang memerlukan bahasa dan logika sekaligus.
-                Semua kegiatan anak di aplikasi ikut dihitung, termasuk permainan dan kebiasaan belajarnya.
+                Semua kegiatan anak di aplikasi ikut dihitung, termasuk permainan, fokus dan daya ingat, serta kebiasaan belajarnya.
               </p>
               <h3>Cara mengarahkan</h3>
               <ol className="skill-advice">
@@ -203,7 +215,7 @@ export default function Potential() {
             </div>
           </section>
           {Object.keys(DOMAINS).map((id) => (
-            <DomainCard key={id} id={id} domain={report[id]} min={report.min_evidence} />
+            report[id] && <DomainCard key={id} id={id} domain={report[id]} min={report.min_evidence} />
           ))}
           <p className="full">
             <small>

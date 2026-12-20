@@ -3,6 +3,8 @@ import { Link, useOutletContext, useParams } from "react-router-dom";
 import { useRpc } from "../rpc.js";
 import { formatTime } from "../games.js";
 import ProgressTabs from "../ProgressTabs.jsx";
+import FamilyProgress, { FAMILY } from "./FamilyProgress.jsx";
+import SoloProgress from "./SoloProgress.jsx";
 import { Failed, Loading } from "../ui.jsx";
 
 const RECENT = 10; // permainan terakhir yang dibandingkan dengan sebelumnya
@@ -18,7 +20,7 @@ const when = (iso) =>
   new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Satu angka ringkasan beserta perbandingannya dengan masa sebelumnya. */
-function Measure({ label, now, before, format, better, about }) {
+export function Measure({ label, now, before, format, better, about }) {
   let change = null;
   if (now !== null && before !== null && Math.abs(now - before) / Math.max(before, 1e-9) >= 0.05) {
     const up = now > before;
@@ -78,8 +80,11 @@ export default function GamesProgress() {
   const { child } = useOutletContext().data;
   const games = useRpc("getGames", { child_id: childId });
   const results = useRpc("listGameResults", { child_id: childId, limit: 200 });
+  const family = useRpc("listFamilyGames", { child_id: childId, limit: 300 });
   const [chosen, setChosen] = useState("kelinci");
-  const error = games.error ?? results.error;
+  const solo = chosen === "cocok" || chosen === "fokus"; // diukur dengan daya ingat atau fokus
+  const together = chosen in FAMILY; // permainan bersama: Balap Logika, Ular Tangga, Catur
+  const error = games.error ?? results.error ?? family.error;
   const game = games.data?.games.find((g) => g.id === chosen);
   const rows = (results.data ?? []).filter((r) => r.game === chosen && r.duration_ms !== null && r.par !== null);
   const recent = rows.slice(0, RECENT);
@@ -92,15 +97,24 @@ export default function GamesProgress() {
     <>
       <ProgressTabs childId={childId} />
       <h1>Perkembangan permainan {child.name}</h1>
-      {error && <Failed error={error} retry={() => (games.reload(), results.reload())} />}
-      {!error && (!games.data || !results.data) && <Loading />}
-      {game && results.data && (
+      {error && <Failed error={error} retry={() => (games.reload(), results.reload(), family.reload())} />}
+      {!error && (!games.data || !results.data || !family.data) && <Loading />}
+      {games.data && results.data && family.data && (
+        <div className="kinds" role="group" aria-label="Permainan">
+          {games.data.games.map((g) => (
+            <button key={g.id} aria-pressed={g.id === chosen} onClick={() => setChosen(g.id)}>{g.title}</button>
+          ))}
+          {Object.entries(FAMILY).map(([id, g]) => (
+            <button key={id} aria-pressed={id === chosen} onClick={() => setChosen(id)}>👨‍👩‍👧 {g.title}</button>
+          ))}
+        </div>
+      )}
+      {together && family.data && games.data && results.data && (
+        <FamilyProgress game={chosen} rows={family.data.filter((r) => r.game === chosen)} childId={childId} name={child.name} />
+      )}
+      {solo && game && results.data && family.data && <SoloProgress game={game} rows={rows} childId={childId} />}
+      {!together && !solo && game && results.data && family.data && (
         <>
-          <div className="kinds" role="group" aria-label="Permainan">
-            {games.data.games.map((g) => (
-              <button key={g.id} aria-pressed={g.id === chosen} onClick={() => setChosen(g.id)}>{g.title}</button>
-            ))}
-          </div>
           <div className="dash">
             <section className="card full">
               <h2>{RECENT} permainan terakhir</h2>

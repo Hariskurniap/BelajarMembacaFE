@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useRpc } from "../rpc.js";
 import PuzzleView, { usePuzzleKeys } from "../PuzzleView.jsx";
 import { LEVELS, puzzle } from "../race.js";
 import { centerOf, cellOf, COLS, DEFAULT_SETUP, LADDERS, LAST, playersOf, rollDie, SNAKES, SNAKES_GAME, squareAt, stepsFor, WHIRL_BACK } from "../snakes.js";
 
 import { cheer, pop, slide, tetot, tick, ting } from "../sounds.js";
+import { addPuzzle, puzzlesOf, saveFamilyGame } from "../family.js";
 import { useStored } from "../stored.js";
 import { BackLink, ChildTag } from "../ui.jsx";
 import { HowToDialog } from "./Games.jsx";
@@ -19,6 +20,7 @@ const SNAKE_COLORS = ["#2fb36b", "#9a63e0", "#ef6b3b", "#2f9fbd", "#e8457a"];
 const BAND_COLORS = ["#ffd6e5", "#ffe6c7", "#fff3b8", "#d9f5c5", "#cdeefa"];
 const STEP_MS = 230;
 const SQUARE_ICONS = { bintang: "⭐", pusaran: "🌀", lubang: "🕳️" };
+const MEDALS = ["🥇", "🥈", "🥉"];
 
 /** Layar penuh Ular Tangga Pintar untuk anak dengan ayah, ibu, atau keduanya. */
 export default function SnakesLadders() {
@@ -35,13 +37,17 @@ export default function SnakesLadders() {
   const [order, setOrder] = useState([]);
   const [pos, setPos] = useState({});
   const [turn, setTurn] = useState(0); // indeks di order
-  const [phase, setPhase] = useState("roll"); // roll | rolling | moving | quiz | sliding | win
+  const [phase, setPhase] = useState("roll"); // roll | rolling | moving | quiz | sliding | skip | finish | win
   const [die, setDie] = useState(1);
   const [hop, setHop] = useState(0);
   const [message, setMessage] = useState("");
   const [quiz, setQuiz] = useState(null); // { kind, from, to, puzzle }
   const [picked, setPicked] = useState(null);
-  const [winner, setWinner] = useState(null);
+  const [ranks, setRanks] = useState([]); // urutan pemain yang sudah sampai di 100
+  const [arrived, setArrived] = useState(null); // pemain yang baru sampai, sementara yang lain lanjut
+  const tally = useRef({}); // teka-teki yang dijawab anak di permainan ini, untuk perkembangan
+  const startedAt = useRef(0);
+  const finished = useRef([]); // sama dengan ranks, tetapi langsung terbaca oleh giliran berikutnya
   const lastType = useRef({});
   const stuck = useRef({}); // pemain yang jatuh ke lubang: lewati giliran berikutnya
   const timers = useRef([]);
@@ -61,14 +67,20 @@ export default function SnakesLadders() {
     setPhase("roll");
     setQuiz(null);
     setPicked(null);
-    setWinner(null);
+    setRanks([]);
+    setArrived(null);
+    finished.current = [];
+    tally.current = {};
+    startedAt.current = Date.now();
     stuck.current = {};
     setMessage(callOut(players[0]));
     setPlaying(true);
   };
 
   const nextTurn = (again = false, from = turn) => {
-    const index = again ? from : (from + 1) % order.length;
+    // Lewati pemain yang sudah sampai di 100.
+    let index = again ? from : (from + 1) % order.length;
+    while (finished.current.includes(order[index])) index = (index + 1) % order.length;
     const player = order[index];
     setTurn(index);
     if (!again && stuck.current[player]) {
@@ -118,9 +130,30 @@ export default function SnakesLadders() {
     const spot = squareAt(square);
     if (spot?.kind === "selesai") {
       cheer();
-      setWinner(who);
-      setScore({ ...score, [who]: (score[who] ?? 0) + 1 });
-      return setPhase("win");
+      const done = [...finished.current, who];
+      if (done.length === 1) setScore({ ...score, [who]: (score[who] ?? 0) + 1 });
+      const left = order.filter((p) => !done.includes(p));
+      // Tinggal satu pemain: dialah yang terakhir, permainan selesai dan podium tampil.
+      finished.current = left.length <= 1 ? [...done, ...left] : done;
+      setRanks(finished.current);
+      if (left.length <= 1) {
+        const parents = order.filter((p) => p !== "anak");
+        const rank = finished.current.indexOf("anak") + 1;
+        saveFamilyGame(childId, "ular", {
+          opponent: parents.length === 2 ? "ayah+ibu" : parents[0],
+          level: setup.anak.level,
+          result: rank === 1 ? "menang" : "kalah",
+          rank,
+          players: order.length,
+          puzzles: puzzlesOf(tally.current),
+          duration_ms: Date.now() - startedAt.current,
+        });
+        setMessage(`🏆 Permainan selesai!`);
+        return setPhase("win");
+      }
+      setMessage(`${MEDALS[done.length - 1]} ${names[who]} sampai di 100! Yang lain lanjut sampai selesai.`);
+      setArrived(who);
+      return setPhase("finish");
     }
     if (spot?.kind === "tangga" || spot?.kind === "ular") {
       const made = puzzle(setup[who].level, lastType.current[who]);
@@ -153,6 +186,7 @@ export default function SnakesLadders() {
   const answer = (option) => {
     if (picked !== null) return;
     setPicked(option);
+    if (who === "anak") addPuzzle(tally.current, quiz.puzzle.type, option === quiz.puzzle.answer);
     if (option === quiz.puzzle.answer) cheer();
     else tetot();
   };
@@ -178,7 +212,7 @@ export default function SnakesLadders() {
 
   // Spasi melempar dadu. Tombol yang sedang fokus tidak ikut ditekan saat Spasi dilepas.
   const dice = useRef();
-  dice.current = { roll, ready: playing && phase === "roll" && !quiz && !help && !winner };
+  dice.current = { roll, ready: playing && phase === "roll" && !quiz && !help };
   useEffect(() => {
     let handled = false;
     const down = (e) => {
@@ -200,6 +234,19 @@ export default function SnakesLadders() {
       window.removeEventListener("keyup", up);
     };
   }, []);
+
+  const goOn = () => {
+    setArrived(null);
+    nextTurn();
+  };
+
+  const changePlayers = () => {
+    timers.current.forEach(clearTimeout);
+    setRanks([]);
+    setArrived(null);
+    setPhase("roll");
+    setPlaying(false);
+  };
 
   const closeHelp = () => {
     setHelp(false);
@@ -229,10 +276,14 @@ export default function SnakesLadders() {
           <div className="game-side">
             <ul className="ladder-players">
               {order.map((p, i) => (
-                <li key={p} className={`ladder-player ${i === turn && phase !== "win" ? "ladder-now" : ""}`}>
+                <li key={p} className={`ladder-player ${i === turn && phase !== "win" ? "ladder-now" : ""} ${ranks.includes(p) ? "ladder-done" : ""}`}>
                   <span className="ladder-face" aria-hidden="true">{faces[p]}</span>
                   <span className="ladder-name">{names[p]}</span>
-                  <b aria-label={`kotak ${pos[p]}`}>{pos[p]}</b>
+                  {ranks.includes(p) ? (
+                    <b className="ladder-medal" aria-label={`juara ${ranks.indexOf(p) + 1}`}>{MEDALS[ranks.indexOf(p)]}</b>
+                  ) : (
+                    <b aria-label={`kotak ${pos[p]}`}>{pos[p]}</b>
+                  )}
                 </li>
               ))}
             </ul>
@@ -284,18 +335,52 @@ export default function SnakesLadders() {
         </div>
       )}
 
-      {winner && (
+      {arrived && phase === "finish" && (
         <div className="how-backdrop">
-          <section className="how-dialog ladder-win" role="dialog" aria-modal="true" aria-label="Pemenang">
-            <p className="race-trophy" aria-hidden="true">🏆{faces[winner]}</p>
-            <h2>{winner === "anak" ? `Hore, ${childName} menang!` : `${names[winner]} menang!`}</h2>
-            <p>{winner === "anak" ? "Hebat! Teka-tekinya terjawab dan sampai duluan. 🎉" : `Seru sekali! ${childName}, ayo balas di permainan berikutnya! 💪`}</p>
+          <section className="how-dialog ladder-win" role="dialog" aria-modal="true" aria-label="Sampai di 100">
+            <p className="race-trophy" aria-hidden="true">{MEDALS[ranks.length - 1]}{faces[arrived]}</p>
+            <h2>{arrived === "anak" ? `Hore, ${childName}` : names[arrived]} juara {ranks.length}!</h2>
+            <p>
+              {ranks.length === 1 ? "Sampai di kotak 100 paling dulu! 🎉" : "Sampai di kotak 100! 🎉"} Permainan belum selesai:{" "}
+              {order.filter((p) => !ranks.includes(p)).map((p) => `${faces[p]} ${names[p]}`).join(" dan ")} lanjut berebut juara {ranks.length + 1}.
+            </p>
+            <div className="actions">
+              <button className="btn btn-main" onClick={goOn} autoFocus>Lanjut main ▶</button>
+              <button className="btn" onClick={changePlayers}>Ganti pemain</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {phase === "win" && playing && (
+        <div className="how-backdrop">
+          <section className="how-dialog ladder-win" role="dialog" aria-modal="true" aria-label="Podium juara">
+            <h2>🏆 Podium Juara</h2>
+            <p>
+              {ranks[0] === "anak"
+                ? `Hebat, ${childName}! Teka-tekinya terjawab dan sampai paling dulu. 🎉`
+                : `Seru sekali! ${childName}, ayo balas di permainan berikutnya! 💪`}
+            </p>
+            <ol className="podium" aria-label="Urutan juara">
+              {ranks.map((p, i) => (
+                <li key={p} className={`podium-place podium-${i + 1}`}>
+                  <span className="podium-face" aria-hidden="true">{faces[p]}</span>
+                  <span className="podium-name">{names[p]}</span>
+                  <span className="podium-step">
+                    <span aria-hidden="true">{MEDALS[i]}</span>
+                    <b>{i + 1}</b>
+                  </span>
+                </li>
+              ))}
+            </ol>
             <p className="ladder-score">
+              <span>Total juara 1:</span>
               {order.map((p) => <span key={p}>{faces[p]} {names[p]} <b>{score[p] ?? 0}</b></span>)}
             </p>
             <div className="actions">
               <button className="btn btn-main" onClick={start} autoFocus>Main lagi 🎲</button>
-              <button className="btn" onClick={() => setPlaying(false)}>Ganti pemain</button>
+              <button className="btn" onClick={changePlayers}>Ganti pemain</button>
+              <Link className="btn" to={`/anak/${childId}/permainan`}>← Selesai</Link>
             </div>
           </section>
         </div>
